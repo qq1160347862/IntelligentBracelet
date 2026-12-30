@@ -1,0 +1,64 @@
+<rml>
+<head>
+<title>Intelligent Bracelet</title>
+<style>
+    body { width: 10000px; height: 10000px; }
+    div { position: absolute; left: 5000px; top: 5000px; width: 0px; height: 0px; }
+    img { position: absolute; display: block; }
+    .inspect, .status { display: none; }
+    body.checking .inspect, body.vitals .status { display: block; }
+    body.checking .held { display: none; }
+    #divider { left: 10px; top: -20px; width: 2px; height: 100px; }
+    body.vitals #divider { top: -121px; height: 201px; }
+    #reload { top: 59px; left: -129px; width: 66px; height: 19px; }
+    body.extra #reload { top: 85px; }
+    .item { width: 26px; height: 26px; top: -26px; }
+    .hazard { width: 28px; height: 28px; top: 52px; }
+    #upgrade { left: -154px; top: 12px; width: 35px; height: 35px; }
+    #first { left: -154px; }
+    #second { left: -123px; }
+    /* Keep the extra alert row within the bottom curve of the inner ring. */
+    body.checking #upgrade { left: -144px; width: 27px; height: 27px; top: 16px; }
+    body.checking #first { left: -144px; }
+    body.checking #second { left: -115px; }
+    body.checking .hazard { width: 26px; height: 26px; }
+    body.checking.extra #reload { left: -91px; top: 81px; }
+</style>
+</head>
+<body>
+    <!-- Dial dimensions are in thousandths of a wrist unit. -->
+    <div id="outer">
+        <img src="Ornament" style="left:-1980px; top:-1980px; width:3960px; height:3960px;"/>
+        <img src="Compass" class="inspect" style="left:-4075px; top:-4075px; width:8150px; height:8150px;"/>
+    </div>
+    <div id="bars">
+        <img src="Temporary" style="left:-2150px; top:-2150px; width:4300px; height:4300px;"/>
+        <img src="Permanent" style="left:-2540px; top:-2540px; width:5080px; height:5080px;"/>
+        <img src="Arrow" style="left:-395px; top:-2562px; width:790px; height:1426px;"/>
+    </div>
+    <!-- Readouts use the original 3D2D pixels. Text aligns to the lower right
+         of its box, retaining the source font's per-character advances. -->
+    <div id="details">
+        <img src="Emblem" class="status" style="left:-155px; top:-110px; width:200px; height:200px;"/>
+        <img src="Heart" class="status" style="left:-115px; top:-87px; width:29px; height:29px;"/>
+        <img src="Warning" class="status" style="left:20px; top:-86px; width:29px; height:25px;"/>
+        <img src="Shield" class="status" style="left:-98px; top:-50px; width:23px; height:23px;"/>
+        <img src="HealthTitle" class="status" style="left:-85px; top:-125px; width:85px; height:14px;"/>
+        <img src="HealthValue" class="status" style="left:-90px; top:-121px; width:90px; height:49px;"/>
+        <img src="TempTitle" class="status" style="left:-60px; top:-71px; width:60px; height:12px;"/>
+        <img src="TempValue" class="status" style="left:-70px; top:-66px; width:70px; height:37px;"/>
+        <img src="SmallEmblem" class="held" style="left:10px; top:-20px; width:40px; height:40px;"/>
+        <img src="Divider" id="divider"/>
+        <img src="AmmoTitle" style="left:-155px; top:-21px; width:67px; height:15px;"/>
+        <img src="Throwable" class="item" style="left:-84px;"/>
+        <img src="Medical" class="item" style="left:-55px;"/>
+        <img src="Medicine" class="item" style="left:-26px;"/>
+        <img src="Upgrade" id="upgrade"/>
+        <img src="Magazine" style="left:-115px; top:-14px; width:115px; height:61px;"/>
+        <img src="Reserve" style="left:-65px; top:48px; width:65px; height:29px;"/>
+        <img src="FirstHazard" id="first" class="hazard"/>
+        <img src="SecondHazard" id="second" class="hazard"/>
+        <img src="Reload" id="reload"/>
+    </div>
+</body>
+</rml>

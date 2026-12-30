@@ -1,0 +1,76 @@
+#pragma once
+
+namespace ib {
+
+struct Offset {
+    float x = 0, y = 0, z = 0;
+};
+
+struct Rgba {
+    int r = 255, g = 255, b = 255, a = 255;
+};
+
+struct Layer {
+    float scale = 1;
+    Offset pos, rot;
+};
+
+struct Settings {
+    bool enabled = true;
+    bool spin = true;
+    float radius = 1;
+    Offset pos, rot;
+    Rgba health, temp, text;
+
+    bool quality = true;
+    bool layered = true;
+    Layer overall, details, bars, outer;
+
+    bool particles = true;
+    bool scanlines = true;
+    float scanlineStrength = 10;  // Multiplier relative to the original scanlines.
+    bool scanWave = true;
+    bool panelReveal = true;
+    bool dynamicOpacity = true;
+    bool digitalGlitch = true;
+    float particleDensity = 1;
+    float particleSize = 1;
+    float particleSpeed = 1;
+    float particleBrightness = 1;
+    Rgba particleColor;
+
+    bool tips = true;
+    bool infoTips = true;
+
+    bool ammo = true;
+    bool ammoEye = true;
+    bool throwableIcons = true;
+    bool upgradeIcons = true;
+    float ammoScale = 1;
+    Offset ammoPos, ammoRot;
+
+    bool inspection = true;
+    bool toggle = true;
+    int key = 0x06;     // VK_XBUTTON2 (MOUSE5), stored as a Windows virtual key.
+    int teamKey = 0x05; // VK_XBUTTON1 (MOUSE4) unless bound in the game.
+    bool status = true;
+    bool compass = true;
+    Offset checkPos;
+
+    bool particlesVisible() const {
+        return particles && particleDensity>0 && particleBrightness>0 &&
+               particleColor.a>0 && bars.scale>0;
+    }
+};
+
+// Called by the host with an absolute path. Reads the INI or uses defaults.
+void SetSettingsPath(const wchar_t* fullIniPath);
+Settings GetSettings();
+const char* Menu(bool title);
+bool RecordingMenuKey();
+bool RecordMenuKey(int vk);
+void CancelMenuKey();
+void SetDiagnostics(const char* ascii);
+void SetDiagnosticProvider(void (*refresh)());
+
+} // namespace ib
