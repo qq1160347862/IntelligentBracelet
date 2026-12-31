@@ -31,6 +31,9 @@ messages = (
     ('Crouch', '蹲下射击更精准'),
     ('BileJar', '胆汁罐能引开感染者'),
     ('Alarm', '别射击装有警报的车'),
+    ('UpdateFound', '手环有新版本'),
+    ('Restart', '重启游戏生效'),
+    ('UpdateError', '手环更新异常'),
 )
 
 

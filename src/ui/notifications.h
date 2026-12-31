@@ -5,11 +5,11 @@
 namespace ib::ui {
 struct TipInk {const Sprite& icon; const Sprite& title; DWORD accent,fill,ink;};
 inline TipInk tipInk(Tip type) {
-    if(type==Tip::Rescue)
+    if(type==Tip::Rescue || type==Tip::UpdateError)
         return {tipErrorIcon,tipError,0xffff7661,0xb6502021,0xffffe2d8};
     if(type<Tip::Adrenaline)
         return {tipWarningIcon,tipWarning,0xffffcf47,0xb6433416,0xffffebad};
-    if(type<Tip::KillSmoker)
+    if(type<Tip::KillSmoker || type==Tip::Restart)
         return {tipSuccessIcon,tipSuccess,0xff60eca0,0xb614392c,0xffc6ffe0};
     if(type<Tip::StayClose)
         return {tipKillIcon,tipKill,0xffdc0925,0xb6840016,0xffff9498};
@@ -22,7 +22,8 @@ inline void drawNotifications(Canvas& c,const Frame& f,Plane p) {
         &tipAdrenaline,&tipPills,&tipKit,&tipExplosive,&tipIncendiary,&tipDefib,
         &tipKillSmoker,&tipKillBoomer,&tipKillHunter,&tipKillSpitter,
         &tipKillJockey,&tipKillCharger,&tipKillTank,&tipKillWitch,
-        &tipStayClose,&tipLight,&tipShove,&tipCrouch,&tipBileJar,&tipAlarm};
+        &tipStayClose,&tipLight,&tipShove,&tipCrouch,&tipBileJar,&tipAlarm,
+        &tipUpdateFound,&tipRestart,&tipUpdateError};
     static_assert(std::size(messages)==int(Tip::Count));
     const unsigned begin=c.mark();
     // Measure anchors in the panel's design units. The label can be

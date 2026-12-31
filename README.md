@@ -2,19 +2,36 @@
 
 《求生之路 2》第一人称战术手环，适用于 Windows 版游戏和 L4N v2 插件接口。持枪时，左腕显示生命环、弹药和随身物品。抬腕后可以查看详细状态、方向和队友信息。
 
-**1.4.1 正式版**
+**1.5.0 正式版 · #1500003**　新增签名更新与上一版回滚。使用 1.4.1 或更早版本的玩家需要先手动升级一次。
 
-仓库包含插件源码、着色器、构建工具和测试。构建需要在本机准备原作资源和游戏文件，具体步骤见[从源码构建](#从源码构建)。公开版本不提供 DLL 或游戏素材下载。
+GitHub 仅公开源码、着色器、构建工具、测试和文档，不提供 DLL、安装包或游戏素材。自行编译请看[从源码构建](#从源码构建)。
 
-## 使用
+## 首次安装与旧版升级
 
-退出游戏后，将编译出的 `IntelligentBracelet.dll` 放到以下位置，确保文件扩展名为小写 `.dll`。
+完全退出游戏。升级前将旧版手环 DLL 备份到插件目录之外，保留原有的 `IntelligentBracelet.ini`。根据文件类型选择一种安装方式。
+
+- **使用安装包**　从可信来源取得的 `IntelligentBracelet.vpk` 实际为 ZIP。用 ZIP 解压工具打开，将包内的 `bin` 目录解压到含 `left4dead2.exe` 的游戏根目录。仅订阅工坊条目不会完成首次安装。
+- **自行编译**　直接将生成的 DLL 放到下方路径。
+
+检查插件目录中只保留一份手环插件，扩展名使用小写 `.dll`。
 
 ```text
 Left 4 Dead 2\bin\neko\plugins\IntelligentBracelet.dll
 ```
 
-升级时保留同目录的 `IntelligentBracelet.ini`，并移走其他版本的手环 DLL。重新启动游戏，打开 **L4N → 插件 → 智能手环 IntelligentBracelet**。运行时图标、字形和检视动作已包含在本地编译的 DLL 中，无需另装 GMod、VManip 或手环 VPK。
+启动游戏，打开 **L4N → 插件 → 智能手环 IntelligentBracelet → 诊断与重置 → 版本与更新**，确认当前版本为 `1.5.0  #1500003`。DLL 已包含图标、字形和检视动作，无需另装 GMod、VManip 或更新程序。
+
+## 更新与回滚
+
+手环默认在启动时检查本地订阅包 `left4dead2\addons\workshop\3867049601.vpk`。在 **诊断与重置 → 版本与更新** 中可以关闭 **启动时自动检查**，也可选择 **检查更新**。插件不会自行下载或安装更新。工坊 ID 仅指定检查目标，线上版本与可用性尚未核实。
+
+- **安装更新** 仅在签名与内容校验通过、构建号更高时出现。选择后核对版本，在 30 秒内确认安装。插件会再次校验更新包，替换磁盘上的 DLL。**手动重启游戏后新版才生效。**
+- **回滚上一版** 在新版首次启动收到图形设备就绪通知、且上一版备份有效时可用。选择后也须在 30 秒内确认并手动重启。只保留最近一次通过菜单更新前的版本。首次手动安装不生成回滚备份。
+- **启动中断** 若新版已开始启动验证却未收到设备就绪通知，下次进入更新逻辑时会尝试恢复旧版。出现已回滚提示后再重启一次。通过启动验证后发生的故障不会触发自动回滚。
+
+**手动恢复**　两次改名之间断电、DLL 无法加载或更新记录与备份冲突时，插件可能无法自行恢复。完全退出游戏，保留 `IntelligentBracelet.ini`，把手环 DLL 及其 `.old`、`.new`、`.pending`、`.trying`、`.good` 文件移到单独的备份目录。用可信安装包重新安装，或对照可信的 SHA-256 核实备份后，将 `IntelligentBracelet.dll.old` 复制回插件目录并改名为 `IntelligentBracelet.dll`。
+
+## 操作
 
 | 默认操作 | 效果 |
 | --- | --- |
@@ -66,15 +83,17 @@ $game = 'D:\SteamLibrary\steamapps\common\Left 4 Dead 2'
 .\build.ps1 -Test -GameDir $game
 ```
 
-输出位于 `dist\1.4.1\IntelligentBracelet.dll`。构建脚本不会启动游戏或安装插件。无可用 D3D9 设备时可追加 `-SkipGpu`，此时不会验证 GPU 渲染。首次构建完成后，日常编译可直接运行 `.\build.ps1`。更多检查和已知限制见[测试记录](VALIDATION.md)。
+编译结果位于 `dist\1.5.0\IntelligentBracelet.dll`。若同目录已有签名安装包，普通构建改写到 `dist\1.5.0-local\`，以保留与签名包匹配的 DLL。构建脚本不会启动游戏或安装插件。无可用 D3D9 设备时可追加 `-SkipGpu`，此时不会验证 GPU 渲染。首次构建完成后，日常编译可直接运行 `.\build.ps1`。更多检查和已知限制见[测试记录](VALIDATION.md)。
 
-## 1.4.1 的变化
+### 签名与打包
 
-检视时左腕随步态晃动，转动视角时可跟随 L4N 的滞后设置。队友页用心电波形和归零线区分倒地与死亡。新增酸液警告，去除燃烧与胆汁状态图标的黑色投影。击杀提示、警告和小贴士统一使用小写英文特感名，保留中文句式。原有配置可以继续使用。
+普通编译和测试无需正式签名私钥。`-Test` 包含[隔离更新测试](VALIDATION.md#隔离更新测试)，也可单独运行 `.\build.ps1 -UpdateLab`。测试密钥、模拟包和专用 DLL 仅用于本地验证，不能用作正式更新。
 
-## 1.4.0 的变化
+维护者在持有原签名私钥的 Windows 账户下运行 `.\build.ps1 -ReleasePackage`。此参数自动启用 `-Test`，生成 `dist\1.5.0\IntelligentBracelet.vpk`。包内只有 `bin/neko/plugins/IntelligentBracelet.dll`，签名和清单位于 ZIP 注释中。重新打包可能导致校验失败。
 
-该版沿用 1.3.0-dev 的界面、动画、菜单和 INI。输入、模型采样、姿态与检视时间轴分别维护状态，切页键与游戏按键共用时减少重复触发。队友页展开前分批预读头像，画面队列只复制有效队友行。设备重置后可重新尝试质量渲染。
+`src/update_public_key.inc` 只包含正式公钥。私钥由当前 Windows 用户的 DPAPI 保护，保存在本机 `.signing/IntelligentBracelet.p256.dpapi`，不进仓库。新机器缺少原私钥时不能签发既有插件信任的更新，构建脚本不会自动生成替代密钥。
+
+### 源码目录
 
 | 目录 | 内容 |
 | --- | --- |
@@ -89,7 +108,7 @@ $game = 'D:\SteamLibrary\steamapps\common\Left 4 Dead 2'
 原创代码及文档由 Yulily 以 [MIT 许可证](LICENSE) 发布。以下依赖及素材保留各自的许可和权利归属。
 
 - [RmlUi](https://github.com/mikke89/RmlUi) 6.3 Core 随源码提供，见 [RmlUi 许可](vendor/RmlUi/LICENSE.txt)和[容器库许可](vendor/RmlUi/Include/RmlUi/Core/Containers/LICENSE.txt)。
-- 手环设计、图形与检视动作源自 [S.M.A.R.T. An Intelligent Bracelet](https://steamcommunity.com/sharedfiles/filedetails/?id=3122449676)。Bender 字体由 Jovanny Lemonad 设计，中文提示使用本机系统字体。
+- 手环设计、图形与检视动作源自 GMod 的 [S.M.A.R.T. An Intelligent Bracelet](https://steamcommunity.com/sharedfiles/filedetails/?id=3122449676)。本项目已获原作图形和检视动画的使用授权。Bender 字体由 Jovanny Lemonad 设计，中文提示使用本机系统字体。
 - 物品图标轮廓来自 Valve 的《求生之路 2》。游戏内头像由当前挂载的游戏资源或 MOD 提供。L4N 接口头文件由本地安装提供。
 
-原作资源、游戏数据、字体及其衍生内容不在本项目的 MIT 授权范围内。分发自行编译的 DLL 前，请确认对其中包含的素材拥有相应的分发权限。
+原作资源、游戏数据、字体及其衍生内容不在本项目的 MIT 授权范围内。字体、物品图标等其他素材的再分发权限，以及工坊对这种原生插件打包方式的许可，均尚未确认。

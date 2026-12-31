@@ -6,6 +6,8 @@
 #include "device_session.h"
 #include "hooks.h"
 #include "portraits.h"
+#include "update.h"
+#include "version.h"
 #include <windows.h>
 #include <d3d9.h>
 #include <atomic>
@@ -195,6 +197,7 @@ class Plugin final: public IL4NPlugin {
 public:
     Plugin() {
         SetDiagnosticProvider(diagnostic);
+        SetUpdateProvider(update::MenuAction);
         wchar_t path[1024]{};
         DWORD n=GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),path,1024);
         if(n>0 && n<1024) {
@@ -207,7 +210,7 @@ public:
         if(!processTerminating) shutdown(false);
     }
     const char* GetName() override {return "IntelligentBracelet";}
-    const char* GetVersion() override {return "1.4.1";}
+    const char* GetVersion() override {return kVersion;}
     void OnModuleLoaded(const char* name,std::uintptr_t handle) override {
         if(!name || !handle) return;
         auto mod=reinterpret_cast<HMODULE>(handle);
@@ -218,18 +221,21 @@ public:
         if(graphics.active || graphics.waiting) connect();
     }
     void OnGameLaunch() override {
+        update::Begin(GetSettings().autoCheckUpdates);
         ResetPlayerCache();
         connect();
     }
     void OnD3DDeviceCreated(void* ptr,bool isDxvk) override {
         auto device=static_cast<Device*>(ptr);
         if(!device || stopping) return;
+        update::Begin(GetSettings().autoCheckUpdates);
         dxvk=isDxvk;
         connect();
         if(device==graphics.active || device==graphics.waiting) return;
         graphics.active=nullptr;
         graphics.reset();
         graphics.waiting=device;
+        update::DeviceReady();
     }
     const char* RequestHudMenu(bool title) override {
         if(!title && !hooks.drawModel.address) connect();

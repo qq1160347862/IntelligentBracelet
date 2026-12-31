@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "version.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -14,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace ib {
 namespace {
@@ -23,19 +25,20 @@ std::mutex stateLock, menuLock;
 Settings current;
 char diagnostics[256]{};
 void (*refreshDiagnostics)()=nullptr;
+UpdateProvider updateProvider = nullptr;
 std::wstring ini;
 const char* warning = "";
 
 enum Page { Root, Style, Health, Temp, TextColor, Inspect, CheckPose, InspectMotion, TipOptions,
             Rendering, Overall, OverallAngles, Details, DetailPose, Bars, BarAngles, Outer, OuterAngles,
             Effects, ScanOptions, ParticleOptions, ParticleColor,
-            Bindings, Keys, TeamKeys, System, Report, Confirm, Edit, IniOnly };
+            Bindings, Keys, TeamKeys, System, Report, Confirm, Updates, Edit, IniOnly };
 constexpr const char* titles[] = {
     "智能手环 IntelligentBracelet", "外观与颜色", "生命颜色",
     "临时生命颜色", "辅助文字颜色", "检视设置", "检视位置", "检视晃动", "动态提示",
     "渲染与分层", "整体界面", "整体界面角度", "详细信息", "详细信息位置与角度", "血量与箭头", "血量与箭头角度", "内圈刻度与指南针", "内圈刻度与指南针角度",
     "全息特效", "扫描设置", "粒子设置", "粒子颜色",
-    "编辑按钮", "检视按键", "队友界面切换键", "诊断与重置", "挂载状态", "恢复全部默认设置", "微调"
+    "编辑按钮", "检视按键", "队友界面切换键", "诊断与重置", "挂载状态", "恢复全部默认设置", "版本与更新", "微调"
 };
 static_assert(std::size(titles) == Edit + 1);
 
@@ -191,6 +194,7 @@ constexpr Field fields[] = {
     // Key fields own their capture pages. Only Bindings lists these actions.
     BIND(Keys, KeyCode, inpect_bind, titles[Keys], key),
     BIND(TeamKeys, KeyCode, team_bind, titles[TeamKeys], teamKey),
+    BIND(Updates, Switch, autoCheckUpdates, "启动时自动检查", autoCheckUpdates),
 };
 #undef BIND_LAYER
 #undef BIND
@@ -291,10 +295,43 @@ void Reload() {
 
 // L4N passes user_data unchanged. Encode only small, validated choices so that
 // a previous page can still be used after returning from a nested page.
-enum Op { Open, Refresh, Flip, Listen, ApplyKey, ResetKeys, ReadIni, Reset, RestorePage, RestoreRendering, Restore, Step };
+enum Op { Open, Refresh, Flip, Listen, ApplyKey, ResetKeys, ReadIni, Reset, RestorePage, RestoreRendering, Restore,
+          CheckUpdate, AskInstall, AskRollback, ApplyUpdate, Step };
 const char* __cdecl Select(void* data);
 
-const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0) {
+// A cached L4N page can outlive the package it displayed. Each confirmation
+// is single-use, bound to one menu visit and one provider snapshot.
+struct UpdatePrompt {
+    UpdateAction action = UpdateAction::Query;
+    std::uint64_t generation = 0;
+    ULONGLONG deadline = 0;
+};
+UpdatePrompt prompt;
+unsigned promptId = 0;
+
+UpdateMenuState ReadUpdate(UpdateAction action = UpdateAction::Query, std::uint64_t generation = 0) {
+    if (!updateProvider) return {};
+    try {
+        return updateProvider(action, generation);
+    } catch (...) {
+        return {"更新失败，请重新检查", {}};
+    }
+}
+
+std::string UpdateLabel(std::string label) {
+    // Keep each provider string inside one quoted KeyValues row.
+    if (label.size() > 96) {
+        size_t n = 96;
+        while (n && (label[n] & 0xc0) == 0x80) --n;
+        label.resize(n);
+    }
+    for (auto& c : label)
+        if (static_cast<unsigned char>(c) < 32 || c == '"' || c == '\\' || c == '{' || c == '}') c = ' ';
+    return label;
+}
+
+const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0,
+                  const UpdateMenuState* result = nullptr) {
     thread_local std::string text;
     std::string heading = titles[page];
     if (page == Effects) heading += "（仅质量模式）";
@@ -324,7 +361,7 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0) 
                 item(std::string(f.label) + "   " + KeyLabel(static_cast<int>(f.read(s))), f.page);
             continue;
         }
-        if (page != f.page) continue;
+        if (page != f.page || (page == Updates && prompt.deadline)) continue;
         std::string label(f.label);
         if (f.kind == Switch) item(label + (f.read(s) ? "   开" : "   关"), page, Flip, i);
         else if (f.kind == Pipeline) item(label + (s.quality ? "   质量" : "   兼容"), page, Flip, i);
@@ -361,7 +398,26 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0) 
         sub(Report);
         item("重新读取配置", System, ReadIni);
         sub(Confirm);
+        sub(Updates);
         break;
+    case Updates: {
+        auto update = result ? *result : ReadUpdate();
+        auto available = update.available.empty() ? "暂无" : UpdateLabel(update.available);
+        if (prompt.deadline) {
+            auto label = prompt.action == UpdateAction::Install ? "确认安装 " + available : "确认回滚上一版";
+            item("取消", Updates, Refresh);
+            item(label + "（手动重启游戏后生效）", Updates, ApplyUpdate, promptId);
+            break;
+        }
+        item(std::string("当前版本   ") + kVersion + "  #" + std::to_string(kBuild), Updates, Refresh);
+        item("状态   " + UpdateLabel(update.status), Updates, Refresh);
+        item("可用版本   " + available, Updates, Refresh);
+        item("检查更新", Updates, CheckUpdate);
+        if (update.canInstall && !update.available.empty())
+            item("安装更新（重启游戏后生效）", Updates, AskInstall);
+        if (update.canRollback) item("回滚上一版", Updates, AskRollback);
+        break;
+    }
     case Report: {
         if (refreshDiagnostics) refreshDiagnostics();
         std::string info;
@@ -410,8 +466,27 @@ const char* __cdecl Select(void* data) {
     auto token = reinterpret_cast<std::uintptr_t>(data);
     unsigned p = (token & 255u), op = (token >> 8) & 255u;
     size_t i = token >> 16;
-    if (!p || p > Edit + 1 || i >= std::size(fields)) return nullptr;
+    if (!p || p > Edit + 1) return nullptr;
     Page page = static_cast<Page>(p - 1);
+    auto previous = std::exchange(prompt, UpdatePrompt{});
+    if (page == Updates && op >= CheckUpdate && op <= ApplyUpdate) {
+        CancelMenuKey();
+        auto update = ReadUpdate(op == CheckUpdate ? UpdateAction::Check : UpdateAction::Query);
+        const bool install = op == AskInstall || (op == ApplyUpdate && previous.action == UpdateAction::Install);
+        const bool allowed = install ? update.canInstall && !update.available.empty() : update.canRollback;
+        if (op == ApplyUpdate) {
+            if (allowed && previous.deadline > GetTickCount64() && i == promptId &&
+                previous.generation == update.generation)
+                update = ReadUpdate(previous.action, previous.generation);
+            else update.status = "确认已失效，请重新选择";
+        } else if (op != CheckUpdate && allowed && promptId < UINT16_MAX) {
+            ++promptId;
+            prompt = {install ? UpdateAction::Install : UpdateAction::Rollback,
+                      update.generation, GetTickCount64() + 30000};
+        }
+        return Build(Updates, GetSettings(), true, 0, &update);
+    }
+    if (i >= std::size(fields)) return nullptr;
     const auto& f = fields[i];
     if (page == Edit && (f.kind <= KeyCode || f.page == IniOnly)) return nullptr;
     Settings s = GetSettings();
@@ -482,6 +557,7 @@ const char* __cdecl Select(void* data) {
 
 void SetSettingsPath(const wchar_t* fullIniPath) {
     std::lock_guard lock(menuLock);
+    prompt = {};
     CancelMenuKey();
     ini = fullIniPath ? fullIniPath : L"";
     Reload();
@@ -495,6 +571,7 @@ Settings GetSettings() {
 const char* Menu(bool title) {
     if (title) return titles[Root];
     std::lock_guard lock(menuLock);
+    prompt = {};
     CancelMenuKey();
     return Build(Root, GetSettings(), true);
 }
@@ -530,6 +607,12 @@ void SetDiagnostics(const char* ascii) {
 void SetDiagnosticProvider(void (*refresh)()) {
     std::lock_guard lock(menuLock);
     refreshDiagnostics=refresh;
+}
+
+void SetUpdateProvider(UpdateProvider provider) {
+    std::lock_guard lock(menuLock);
+    prompt = {};
+    updateProvider = provider;
 }
 
 } // namespace ib

@@ -21,7 +21,7 @@ class Tips {
     float line=0;
     Tip lastInfo=Tip::Count;
 
-    static bool info(Tip t) {return t>=Tip::StayClose;}
+    static bool info(Tip t) {return t>=Tip::StayClose && t<=Tip::Alarm;}
     static double duration(Tip t) {
         if(info(t)) return 5.5;
         if(t==Tip::Tongue) return 4;
@@ -122,6 +122,7 @@ public:
             postpone(now);
         }
         sample(f.player,now);
+        if(f.updateNotice!=Tip::Count) enqueue(f.updateNotice,now);
         enabled=true;
         const bool switched=inspecting!=f.checking;
         inspecting=f.checking;
@@ -143,7 +144,7 @@ public:
             reflow(now,switched);
         } else if(!inspecting && count>1) reflow(now,false);
         if(!count && !pending && f.settings.infoTips && !hazards && now>=nextInfo) {
-            constexpr int total=int(Tip::Count)-int(Tip::StayClose);
+            constexpr int total=int(Tip::Alarm)-int(Tip::StayClose)+1;
             Tip t=Tip(int(Tip::StayClose)+random()%total);
             if(t==lastInfo) t=t==Tip::Alarm?Tip::StayClose:Tip(int(t)+1);
             enqueue(lastInfo=t,now);

@@ -2,6 +2,7 @@
 #pragma warning(disable: 4100) // The SDK's default virtual handlers ignore their arguments.
 #include "../sdk/l4n_plugin.h"
 #pragma warning(pop)
+#include "version.h"
 
 #include <windows.h>
 #include <cstdio>
@@ -36,7 +37,16 @@ void Test(HMODULE dll) {
     Require(plugin && plugin == factory(), "expected a single plugin instance");
     Require(plugin->GetInterfaceVersion() == 2, "expected IL4NPlugin version 2");
     Require(plugin->GetName() && *plugin->GetName(), "empty plugin name");
-    Require(plugin->GetVersion() && !std::strcmp(plugin->GetVersion(), "1.4.1"), "unexpected plugin version");
+    Require(plugin->GetVersion() && !std::strcmp(plugin->GetVersion(), ib::kVersion), "unexpected plugin version");
+    const auto id = FindResourceW(dll, MAKEINTRESOURCEW(104), MAKEINTRESOURCEW(10));
+    const std::string identity = "IBUP/1\n" + std::to_string(ib::kBuild) + "\n" + ib::kVersion + "\n";
+    Require(id && SizeofResource(dll,id)==identity.size() &&
+            !std::memcmp(LockResource(LoadResource(dll,id)),identity.data(),identity.size()), "incorrect package identity");
+    const auto licenses=FindResourceW(dll, MAKEINTRESOURCEW(105), MAKEINTRESOURCEW(10));
+    Require(licenses && SizeofResource(dll,licenses)>3000, "missing license notices");
+    const std::string notices(static_cast<const char*>(LockResource(LoadResource(dll,licenses))), SizeofResource(dll,licenses));
+    for(const auto name:{"Yulily","The RmlUi Team","Martin Ankerl"})
+        Require(notices.find(name)!=notices.npos,"missing an MIT license");
     auto title = plugin->RequestHudMenu(true);
     Require(title && std::strstr(title, "智能手环"), "missing Chinese menu entry");
     auto menu = plugin->RequestHudMenu(false);
@@ -59,8 +69,8 @@ void Test(HMODULE dll) {
     Require(atlas && SizeofResource(dll, atlas) >= 1024 * 1024, "incomplete texture atlas");
     auto quality = FindResourceW(dll, MAKEINTRESOURCEW(102), MAKEINTRESOURCEW(10));
     Require(quality && SizeofResource(dll, quality) == 2048 * 2048, "invalid quality texture atlas");
-    for (WORD id = 200; id <= 216; ++id) {
-        auto wav = FindResourceW(dll, MAKEINTRESOURCEW(id), L"WAVE");
+    for (WORD soundId = 200; soundId <= 216; ++soundId) {
+        auto wav = FindResourceW(dll, MAKEINTRESOURCEW(soundId), L"WAVE");
         Require(!wav, "unexpected bracelet sound");
     }
     std::printf("PASS: %s %s, L4N v2, menus and embedded assets\n",

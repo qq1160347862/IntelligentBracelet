@@ -39,6 +39,7 @@ struct FrameData {
     int modelChecksum=0;
     Effects fx;
     TipLayer tips;
+    Tip updateNotice=Tip::Count;
     float revealPhase=1; // Inspection only, independent of the arm's final pose.
     float team=0, detail=1, scroll=0;
     // Read the renderer's last published capability once at capture. Never

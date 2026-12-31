@@ -1,4 +1,5 @@
 #include "../src/settings.h"
+#include "../src/version.h"
 #include <windows.h>
 #include <atomic>
 #include <cstdint>
@@ -189,6 +190,97 @@ void TestInspectMotion() {
     ini.Write("viewLag=1.8\nviewLagTime=nan\n");
     SetSettingsPath(ini.path.c_str());
     Require(GetSettings().viewLag == ViewLag::Sync && GetSettings().viewLagTime == .10f, "invalid lag settings");
+}
+
+void TestUpdates() {
+    using namespace ib;
+    Sample ini;
+    const std::string legacy = "[Bracelet]\nteam_bind=81\n";
+    ini.Write(legacy);
+    SetSettingsPath(ini.path.c_str());
+    auto system = Click(Menu(false), "诊断与重置");
+    auto page = Click(system, "版本与更新");
+    Require(GetSettings().autoCheckUpdates && page.find(kVersion) != page.npos &&
+            page.find("#" + std::to_string(kBuild)) != page.npos &&
+            page.find("启动时自动检查   开") != page.npos && page.find("更新服务未就绪") != page.npos &&
+            page.find("安装更新") == page.npos && page.find("回滚上一版") == page.npos,
+            "unconfigured updater and automatic check defaults");
+    Click(page, "检查更新", true);
+    Require(ini.Read() == legacy, "unconfigured checks leave the old INI untouched");
+    page = Click(page, "启动时自动检查", true);
+    auto saved = ini.Read();
+    SetSettingsPath(ini.path.c_str());
+    Require(!GetSettings().autoCheckUpdates && GetSettings().teamKey == 'Q' &&
+            saved.find("autoCheckUpdates=0\r\n") != saved.npos &&
+            page.find("启动时自动检查   关") != page.npos, "automatic check preference persisted");
+
+    static int checks = 0, installs = 0, rollbacks = 0;
+    static std::uint64_t confirmed = 0;
+    static UpdateMenuState state{"等待检查", {}};
+    SetUpdateProvider([](UpdateAction action, std::uint64_t generation) {
+        if (action == UpdateAction::Check) {
+            ++checks;
+            state = {"新版本", "1.5.1", true, true, 0x100000017ULL};
+        } else if (action == UpdateAction::Install || action == UpdateAction::Rollback) {
+            if (action == UpdateAction::Install) ++installs;
+            else ++rollbacks;
+            confirmed = generation;
+            state.status = "手动重启游戏后生效";
+        }
+        return state;
+    });
+    page = Click(system, "版本与更新");
+    Require(checks == 0 && page.find("等待检查") != page.npos, "view queries cached state only");
+    page = Click(page, "检查更新", true);
+    Require(checks == 1 && page.find("可用版本   1.5.1") != page.npos &&
+            page.find("安装更新") != page.npos && page.find("回滚上一版") != page.npos,
+            "manual check works while automatic checks are off");
+    auto prompt = Click(page, "安装更新", true);
+    Require(!installs && prompt.find("确认安装 1.5.1") != prompt.npos &&
+            prompt.find("手动重启游戏") != prompt.npos, "explicit install confirmation");
+    Click(prompt, "取消", true);
+    Click(prompt, "确认安装", true);
+    auto fresh = Click(page, "安装更新", true);
+    Click(prompt, "确认安装", true);
+    Click(fresh, "确认安装", true);
+    prompt = Click(page, "安装更新", true);
+    state.generation += 1ULL << 32;
+    auto stale = Click(prompt, "确认安装", true);
+    Require(!installs && stale.find("确认已失效") != stale.npos,
+            "cancel, obsolete prompt and changed package invalidate confirmations");
+    prompt = Click(page, "安装更新", true);
+    auto installed = Click(prompt, "确认安装", true);
+    Click(prompt, "确认安装", true);
+    Require(installs == 1 && confirmed == state.generation &&
+            installed.find("手动重启游戏") != installed.npos, "single-use installation and restart notice");
+
+    prompt = Click(page, "回滚上一版", true);
+    Menu(false);
+    Click(prompt, "确认回滚", true);
+    prompt = Click(page, "回滚上一版", true);
+    state.canRollback = false;
+    Click(prompt, "确认回滚", true);
+    state.canRollback = true;
+    Require(!rollbacks, "leaving menu or losing backup cancels rollback");
+    ++state.generation;
+    prompt = Click(page, "回滚上一版", true);
+    Click(prompt, "确认回滚", true);
+    Require(rollbacks == 1 && confirmed == state.generation && checks == 1 && ini.Read() == saved,
+            "confirmed rollback does not change preferences");
+
+    state.status = "失败\n\"{}\\";
+    state.available = "1.5.1\r\"{}";
+    page = Click(system, "版本与更新");
+    Require(page.find("{}") == page.npos && page.find("失败\n") == page.npos &&
+            page.find('\r') == page.npos, "update labels cannot create extra menu rows");
+    SetUpdateProvider([](UpdateAction, std::uint64_t) -> UpdateMenuState { throw std::runtime_error("io"); });
+    page = Click(page, "检查更新", true);
+    Require(page.find("更新失败") != page.npos && page.find("安装更新") == page.npos,
+            "provider failure leaves update actions unavailable");
+    SetUpdateProvider(nullptr);
+    Click(Click(system, "恢复全部"), "确认恢复", true);
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().autoCheckUpdates, "reset restores automatic check preference");
 }
 
 void Test() {
@@ -526,7 +618,8 @@ int main() {
         Test();
         TestClassicColors();
         TestInspectMotion();
-        std::puts("PASS: L4N menus, settings and diagnostics");
+        TestUpdates();
+        std::puts("PASS: L4N menus, settings, diagnostics and update confirmations");
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

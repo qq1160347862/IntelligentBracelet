@@ -3,10 +3,13 @@ param(
     [switch]$SkipGpu,
     [string]$GameDir,
     [switch]$Fixtures,
-    [switch]$Compare130
+    [switch]$Compare130,
+    [switch]$UpdateLab,
+    [switch]$ReleasePackage
 )
 
 $ErrorActionPreference = 'Stop'
+if ($ReleasePackage) { $Test = $true }
 
 function Invoke-BuildStep {
     param([string]$Tool, [string[]]$Arguments = @())
@@ -46,7 +49,9 @@ function Import-X86Toolchain {
 function Invoke-BraceletTest {
     param([string]$Name, [string[]]$Inputs = @())
     $exe = "build\tests\$Name.exe"
-    Invoke-BuildStep link.exe (@('/NOLOGO', '/MACHINE:X86', "/OUT:$exe", "build\tests\$Name.obj") + $Inputs + $libs)
+    # Declare asInvoker explicitly so Windows never mistakes a test named
+    # "update" for a legacy elevated installer.
+    Invoke-BuildStep link.exe (@('/NOLOGO', '/MACHINE:X86', '/MANIFEST:EMBED', "/OUT:$exe", "build\tests\$Name.obj") + $Inputs + $libs)
     if ($Name -ne 'preview' -or !$SkipGpu) { Invoke-BuildStep ".\$exe" }
 }
 
@@ -121,13 +126,43 @@ try {
         # Read the installed VPKs before testing pose. Fixtures never go in dist.
         Invoke-BuildStep python.exe @('-B', 'tools\arm_fixture.py', $GameDir, 'build\fixtures')
     }
-    if ($Test -or $withFixtures) {
+    if ($Test -or $UpdateLab -or $withFixtures) {
         New-Item -ItemType Directory -Force -Path 'build\tests' | Out-Null
         $testFiles = @()
+        if ($Test -or $UpdateLab) { $testFiles += 'tests\update.cpp','tests\update_package.cpp' }
+        if ($ReleasePackage) { $testFiles += 'tests\release.cpp' }
         if ($Test) { $testFiles += 'tests\menu.cpp', 'tests\player.cpp', 'tests\portraits.cpp', 'tests\pose.cpp', 'tests\motion.cpp', 'tests\tips.cpp', 'tests\smoke.cpp', 'tests\integration.cpp' }
         if ($withFixtures) { $testFiles += 'tests\preview.cpp', 'tests\paint.cpp' }
         # Keep tests/player.obj and tests/pose.obj distinct from their production counterparts.
         Invoke-BuildStep cl.exe ($flags + @('/Fobuild\tests\') + $testFiles)
+    }
+    if ($Test -or $UpdateLab) {
+        # The test trust anchor and synthetic builds exist only in build/.
+        $lab = 'build\update-tests'
+        Invoke-BuildStep python.exe @('-B','tools\update_package.py','key')
+        Invoke-BuildStep python.exe @('-B','tools\update_package.py','fixtures','--dll',$stagedDll)
+        Invoke-BuildStep cl.exe ($flags + @('/DIB_UPDATE_PACKAGE_TEST','/Fobuild\tests\package_impl.obj','src\update_package.cpp'))
+        Invoke-BraceletTest update_package @('build\tests\package_impl.obj')
+        $labUnits = @('plugin','settings','update','update_package')
+        $common = @($sources | Where-Object { $_.BaseName -notin $labUnits } | ForEach-Object { 'build\' + $_.BaseName + '.obj' })
+        foreach ($revision in 'old','next') {
+            $dir = "$lab\$revision"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $defs = @('/DIB_UPDATE_LAB')
+            $res = 'build\assets.res'
+            if ($revision -eq 'next') {
+                $defs += '/DIB_LAB_NEXT'
+                $res = "$dir\assets.res"
+                Invoke-BuildStep rc.exe @('/nologo','/d','IB_LAB_NEXT','/fo',$res,'build\assets.rc')
+            }
+            Invoke-BuildStep cl.exe ($flags + $defs + @("/Fo$dir\") + @($labUnits | ForEach-Object { "src\$_.cpp" }))
+            Invoke-BuildStep link.exe (@('/NOLOGO','/DLL','/MACHINE:X86','/OPT:REF','/OPT:ICF',
+                "/OUT:$dir\$dllName","/IMPLIB:$dir\IntelligentBracelet.lib",$res) +
+                @($labUnits | ForEach-Object { "$dir\$_.obj" }) + $common + $layout + $libs)
+        }
+        Invoke-BuildStep python.exe @('-B','tools\update_package.py','pack','--dll',"$lab\next\$dllName",
+            '--version','1.5.0','--build','1500004','--out',"$lab\next.zip")
+        Invoke-BraceletTest update
     }
     if ($Test) {
         Invoke-BraceletTest menu @('build\settings.obj')
@@ -156,8 +191,19 @@ try {
     # Publish only after all requested checks pass. A bad version resource
     # must never redirect a dev build into the maintenance / previous folder.
     $version = (Get-Item -LiteralPath $stagedDll).VersionInfo.ProductVersion
-    if ($version -cne '1.4.1') { throw "Unexpected build version: $version" }
+    if ($version -cne '1.5.0') { throw "Unexpected build version: $version" }
+    if ($ReleasePackage) {
+        $signedZip = 'build\release\IntelligentBracelet.zip'
+        Invoke-BuildStep link.exe (@('/NOLOGO','/MACHINE:X86','/MANIFEST:EMBED',
+            '/OUT:build\tests\release.exe','build\tests\release.obj','build\update_package.obj') + $libs)
+        Invoke-BuildStep python.exe @('-B','tools\update_package.py','release')
+        Invoke-BuildStep '.\build\tests\release.exe' @($signedZip, $stagedDll)
+    }
     $publishDir = Join-Path 'dist' $version
+    # A local rebuild must not separate a signed package from its matching DLL.
+    if (!$ReleasePackage -and (Test-Path -LiteralPath "$publishDir\IntelligentBracelet.vpk")) {
+        $publishDir = Join-Path 'dist' "$version-local"
+    }
     $dll = Join-Path $publishDir $dllName
     New-Item -ItemType Directory -Force -Path $publishDir, "$publishDir\sdk", "$publishDir\licenses" | Out-Null
     Copy-Item -LiteralPath 'tools\AddBraceletKey.ps1' -Destination $publishDir -Force
@@ -177,6 +223,11 @@ try {
         throw "Expected exactly one plugin named $dll with this exact casing."
     }
     Write-Host "Built $dll"
+    if ($ReleasePackage) {
+        $package = Join-Path $publishDir 'IntelligentBracelet.vpk'
+        Copy-Item -LiteralPath $signedZip -Destination $package -Force
+        Write-Host "Signed $package (ZIP with signed comment)"
+    }
 } finally {
     foreach ($name in $oldEnv.Keys) {
         [Environment]::SetEnvironmentVariable($name, $oldEnv[$name], 'Process')

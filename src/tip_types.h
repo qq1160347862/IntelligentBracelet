@@ -5,7 +5,8 @@ enum class Tip : unsigned char {
     Rescue, Tongue, Bile, Fire, Witch, Acid,
     Adrenaline, Pills, Kit, Explosive, Incendiary, Defib,
     KillSmoker, KillBoomer, KillHunter, KillSpitter, KillJockey, KillCharger, KillTank, KillWitch,
-    StayClose, Light, Shove, Crouch, BileJar, Alarm, Count
+    StayClose, Light, Shove, Crouch, BileJar, Alarm,
+    UpdateFound, Restart, UpdateError, Count
 };
 
 // Events consumed since the last visible hand sample, in dispatch order.

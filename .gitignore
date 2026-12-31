@@ -1,6 +1,10 @@
 # Publish the plugin source and build tools only. Keep game content,
 # private fixtures, previous builds and all packaging local.
 /*
+/.signing/
+*.dpapi
+*.p256
+update-private.bin
 !/.gitignore
 !/.gitattributes
 !/LICENSE
@@ -27,6 +31,7 @@
 !/tools/portraits.py
 !/tools/sdf.py
 !/tools/tip_art.py
+!/tools/update_package.py
 !/tools/AddBraceletKey.ps1
 /vendor/*
 !/vendor/RmlUi/

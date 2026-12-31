@@ -202,9 +202,9 @@ quality.write(out/'quality.bin')
 resources = ['101 RCDATA "build\\\\atlas.bin"', '102 RCDATA "build\\\\quality.bin"']
 resources.append(r'''
 1 VERSIONINFO
-FILEVERSION 1,4,1,0
-PRODUCTVERSION 1,4,1,0
-FILEFLAGS 0x0
+FILEVERSION 1,5,0,3
+PRODUCTVERSION 1,5,0,3
+FILEFLAGS 0
 FILETYPE 2
 BEGIN
  BLOCK "StringFileInfo"
@@ -212,8 +212,8 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "Intelligent Bracelet for L4N\0"
-   VALUE "FileVersion", "1.4.1\0"
-   VALUE "ProductVersion", "1.4.1\0"
+   VALUE "FileVersion", "1.5.0\0"
+   VALUE "ProductVersion", "1.5.0\0"
    VALUE "OriginalFilename", "IntelligentBracelet.dll\0"
    VALUE "ProductName", "IntelligentBracelet\0"
   END
@@ -225,6 +225,16 @@ BEGIN
 END
 ''')
 portraits.bake(out/'portraits.bin')
+for build in (1500003, 1500004):
+    (out/f'identity-{build}.bin').write_bytes(f'IBUP/1\n{build}\n1.5.0\n'.encode('ascii'))
+resources.extend(['#ifdef IB_LAB_NEXT', '104 RCDATA "build\\\\identity-1500004.bin"',
+                  '#else', '104 RCDATA "build\\\\identity-1500003.bin"', '#endif'])
+# Preserve the notices when a local installation contains only the DLL.
+licenses = ('LICENSE', 'vendor/RmlUi/LICENSE.txt',
+            'vendor/RmlUi/Include/RmlUi/Core/Containers/LICENSE.txt')
+(out/'licenses.txt').write_bytes(b'\n\n'.join(path.encode('ascii')+b'\n'+(root/path).read_bytes()
+                                              for path in licenses))
+resources.append('105 RCDATA "build\\\\licenses.txt"')
 resources.append('103 RCDATA "build\\\\portraits.bin"')
 (out/'assets.rc').write_text('\n'.join(resources),encoding='ascii')
 print('Baked original animation (39 frames), legacy sprites and 2048px SDF atlas.')

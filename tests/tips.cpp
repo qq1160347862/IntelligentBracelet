@@ -320,12 +320,26 @@ void backlog() {
     }
 }
 
+void updateNotices() {
+    for(Tip tip:{Tip::UpdateFound,Tip::Restart,Tip::UpdateError}) {
+        Test t;
+        t.f.settings.infoTips=false;
+        t.f.updateNotice=tip;
+        t.step();
+        t.f.updateNotice=Tip::Count;
+        t.step(15);
+        CHECK(t.f.tips.count==1 && t.card().type==tip);
+        t.step(240);
+        CHECK(t.f.tips.count==0);
+    }
+}
+
 void quiet() {
     Test t;
     t.step(1799);
     CHECK(!t.f.tips.count);
     while(!t.f.tips.count && t.tick<3310) t.step();
-    CHECK(t.card().type>=Tip::StayClose);
+    CHECK(t.card().type>=Tip::StayClose && t.card().type<=Tip::Alarm);
     t.f.settings.infoTips=false;
     t.step(3600);
     CHECK(!t.f.tips.count);
@@ -354,5 +368,6 @@ int main() {
     stack();
     backlog();
     quiet();
+    updateNotices();
     std::puts("PASS: tip order, timings, pose/session lifetime, fallback, hidden layers, hints and reflow");
 }

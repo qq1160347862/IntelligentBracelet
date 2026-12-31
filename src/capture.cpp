@@ -1,4 +1,5 @@
 #include "capture.h"
+#include "update.h"
 #include "render.h"
 #include "portraits.h"
 
@@ -81,6 +82,7 @@ FrameBuilder::Result FrameBuilder::capture(const host::Interfaces& game,FrameQue
         tipEvents.start(game.events,game.api);
         tipEvents.sample(f.player,local,now,game.entities,game.modelInfo);
     }
+    if(f.settings.tips && visible) f.updateNotice=update::TakeNotice();
     const auto keys=input.sample(game,f,now,motion.inspecting());
     const bool interrupt=inspection.interrupted(f.player,now,motion.inspecting(),keys);
     const float sample=motion.update(f,now,keys.pressed,interrupt);

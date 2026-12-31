@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdint>
+#include <string>
 
 namespace ib {
 
@@ -61,6 +63,7 @@ struct Settings {
     bool inspectBob = true;
     ViewLag viewLag = ViewLag::Sync;
     float viewLagTime = .10f; // Custom time in seconds, independent of L4N's live value.
+    bool autoCheckUpdates = true;
 
     bool particlesVisible() const {
         return particles && particleDensity>0 && particleBrightness>0 &&
@@ -77,5 +80,16 @@ bool RecordMenuKey(int vk);
 void CancelMenuKey();
 void SetDiagnostics(const char* ascii);
 void SetDiagnosticProvider(void (*refresh)());
+
+struct UpdateMenuState {
+    std::string status = "更新服务未就绪", available;
+    bool canInstall = false, canRollback = false;
+    std::uint64_t generation = 0;
+};
+enum class UpdateAction { Query, Check, Install, Rollback };
+// Query reads a cached snapshot. The provider must revalidate the confirmed
+// generation before changing files, even if the menu has already checked it.
+using UpdateProvider = UpdateMenuState (*)(UpdateAction, std::uint64_t);
+void SetUpdateProvider(UpdateProvider provider);
 
 } // namespace ib
