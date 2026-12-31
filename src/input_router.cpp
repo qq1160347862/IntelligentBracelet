@@ -35,6 +35,12 @@ int boundKey(const char* name) {
     }
     if(!_stricmp(name,"SPACE")) return VK_SPACE;
     if(!_stricmp(name,"TAB")) return VK_TAB;
+    if(!_stricmp(name,"SHIFT") || !_stricmp(name,"LSHIFT")) return VK_LSHIFT;
+    if(!_stricmp(name,"RSHIFT")) return VK_RSHIFT;
+    if(!_stricmp(name,"CTRL") || !_stricmp(name,"LCTRL")) return VK_LCONTROL;
+    if(!_stricmp(name,"RCTRL")) return VK_RCONTROL;
+    if(!_stricmp(name,"ALT") || !_stricmp(name,"LALT")) return VK_LMENU;
+    if(!_stricmp(name,"RALT")) return VK_RMENU;
     return 0;
 }
 
@@ -61,6 +67,10 @@ InspectionInput InputRouter::sample(const host::Interfaces& game,const Frame& f,
             weapons.look[i]=boundKey(bindingName(game,lookCommands[i]));
         const char* mapped=bindingName(game,"+attack2");
         weapons.shove=mapped && *mapped ? boundKey(mapped) : VK_RBUTTON;
+        // Some player tables do not publish the walk flag. Follow the
+        // actual movement binds, including remaps, without consuming them.
+        weapons.walk=boundKey(bindingName(game,"+speed"));
+        weapons.duck=boundKey(bindingName(game,"+duck"));
         nextLookup=now+.5;
     }
     return weapons.read(team,s.key,pressed,f.player,down);

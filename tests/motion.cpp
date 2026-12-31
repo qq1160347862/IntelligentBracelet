@@ -1,5 +1,6 @@
 // Run the real animation clock with synthetic key events.
 #include "../src/motion.h"
+#include "../src/inspection_sway.h"
 #include "../src/hologram.h"
 #include <cmath>
 #include <chrono>
@@ -16,6 +17,78 @@ namespace {
 } } while (false)
 
 bool near(float a, float b) { return std::abs(a - b) < .001f; }
+
+void inspectionMotion() {
+    using namespace ib;
+    Frame f{};
+    auto turn=[&](float degrees) {
+        const float angle=degrees*rad;
+        f.view.forward={std::cos(angle),std::sin(angle),0};
+        f.view.right={std::sin(angle),-std::cos(angle),0};
+        f.view.up={0,0,1};
+    };
+    turn(0);
+    auto gait=[&](float speed,bool duck,bool walk,int fps=120) {
+        InspectionSway motion;
+        f.player.speed=speed;
+        f.player.crouched=duck;
+        f.player.walking=walk;
+        float total=0;
+        for(int i=0;i<=2*fps;++i) {
+            const auto pose=motion.target(f,double(i)/fps,{});
+            CHECK(pose.eye.valid() && pose.eye.len2()<.09f && near(pose.right.len2(),1));
+            CHECK(near(pose.right.dot(pose.up),0) && near(pose.up.len2(),1));
+            if(i>fps) total+=pose.eye.len2();
+        }
+        return total/fps;
+    };
+    CHECK(gait(0,false,false)==0);
+    const float crouch=gait(130,true,false),walk=gait(130,false,true),normal=gait(130,false,false);
+    CHECK(crouch>0 && crouch<walk && walk<normal && gait(130,true,true)==crouch);
+    const float cap=gait(260,false,false);
+    CHECK(cap>normal && cap==gait(2500,false,false) && near(cap,gait(260,false,false,30)));
+    f.player.airborne=true;
+    CHECK(gait(400,false,false)==0);
+    f.player.airborne=false;
+    f.player.incapacitated=true;
+    CHECK(gait(100,false,false)==0);
+    f.player.incapacitated=false;
+    f.settings.inspectBob=false;
+    CHECK(gait(260,false,false)==0);
+    f.settings.inspectBob=true;
+    InspectionSway motion;
+    for(int i=0;i<=60;++i) motion.target(f,i/60.,{});
+    f.player.speed=0;
+    CHECK(motion.target(f,1.01,{}).eye.len2()>1e-3f);
+    for(int i=1;i<=60;++i) motion.target(f,1.+i/60.,{});
+    CHECK(motion.target(f,2.01,{}).eye.len2()==0);
+
+    // Direction history follows elapsed time, independently of stride,
+    // frame rate, repeated samples and the +180/-180 degree yaw seam.
+    f.settings.inspectBob=false;
+    auto turnLag=[&](int fps,ViewSway lag) {
+        motion.reset();
+        for(int i=0;i<fps;++i) {
+            turn(120.f+90.f*i/fps);
+            motion.target(f,double(i)/fps,lag);
+        }
+        turn(-150);
+        const Vec delta=motion.target(f,1,lag).eye;
+        CHECK((delta-motion.target(f,1,lag).eye).len2()<1e-9f);
+        CHECK(delta.len2()<=.337f && delta.dot(f.view.right)>=0);
+        return delta.dot(f.view.right);
+    };
+    const float expected=1.6f*std::sin(9*rad);
+    for(int fps:{30,60,144,300}) CHECK(near(turnLag(fps,{.1f,1.6f}),expected));
+    CHECK(turnLag(120,{.5f,1.6f})>expected && turnLag(120,{.1f,.8f})<expected);
+    CHECK(turnLag(60,{0,1.6f})==0 && turnLag(60,{.1f,0})==0);
+    turnLag(60,{.1f,1.6f});
+    turn(60);
+    CHECK(motion.target(f,1.4,{.1f,1.6f}).eye.len2()==0);
+    turn(10);
+    CHECK(motion.target(f,.5,{.1f,1.6f}).eye.len2()==0);
+    std::puts("PASS: bounded walk/duck/slow gait, stop, air, turn lag and history reset");
+}
 
 void particleField() {
     using namespace ib;
@@ -652,6 +725,7 @@ void visualClockIsolation() {
 
 int main(int argc,char** argv) {
     if(argc==2 && !std::strcmp(argv[1],"-bench")) { benchmark(); return 0; }
+    inspectionMotion();
     {
         Run r;
         r.tick(0,false);

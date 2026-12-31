@@ -25,6 +25,7 @@ struct Fields {
     int active = -1, clip = -1, ammoType = -1, dual = -1, incapacitated = -1;
     int upgrades = -1, special = -1, reload = -1, viewModel = -1, sequence = -1;
     int velocityX = -1, velocityY = -1, tongueOwner = -1, modelIndex = -1;
+    int flags = -1, ducked = -1, walking = -1;
     int character = -1, zombieClass = -1;
     IntArray weapons, ammo;
 };
@@ -59,6 +60,10 @@ constexpr Binding bindings[] = {
     {"m_nSequence", Integer, &Fields::sequence},
     {"m_vecVelocity[0]", Float, &Fields::velocityX},
     {"m_vecVelocity[1]", Float, &Fields::velocityY},
+    {"m_fFlags", Integer, &Fields::flags},
+    {"m_bDucked", Integer, &Fields::ducked},
+    {"m_bIsWalking", Integer, &Fields::walking},
+    {"m_fIsWalking", Integer, &Fields::walking},
     {"m_tongueOwner", Integer, &Fields::tongueOwner},
     {"m_nModelIndex", Integer, &Fields::modelIndex},
 };
@@ -146,7 +151,7 @@ struct Cache {
     Layout survivor, bot, viewModel;
     Layout items[48];
     int used = 0;
-    CachedVar decay, incapHealth;
+    CachedVar decay, incapHealth, sway, swayInterp, swayScale;
     EntityList* list = nullptr;
     EngineClient* engine = nullptr;
     int local = 0;
@@ -233,6 +238,11 @@ int TemporaryHealth(const void* player, const Fields& f, float now, float buffer
 
 void ReadConditions(EntityList& list, const void* player, const Fields& f,
                     EngineClient* engine, CvarSystem* cvars, Player& out) {
+    constexpr int onGround = 1, ducking = 2;
+    const int flags = Load(player, f.flags, onGround);
+    out.airborne = !(flags & onGround);
+    out.crouched = (flags & ducking) || Load<std::uint8_t>(player, f.ducked, 0) == 1;
+    out.walking = Load<std::uint8_t>(player, f.walking, 0) == 1;
     if (f.velocityX >= 0 && f.velocityY >= 0) {
         const float x = Load(player, f.velocityX, 0.f);
         const float y = Load(player, f.velocityY, 0.f);
@@ -423,6 +433,14 @@ bool ReadPlayer(void* entityList, void* engineClient, void* cvarSystem,
         ResetPlayerCache();
         return false;
     }
+}
+
+void ReadViewSway(void* cvarSystem, float& seconds, float& scale) noexcept {
+    auto* cvars = static_cast<CvarSystem*>(cvarSystem);
+    seconds = scale = 0.f;
+    if (!ReadVariable(cvars, cache.sway, "l4n_vm_sway", 0.f)) return;
+    seconds = ReadVariable(cvars, cache.swayInterp, "l4n_vm_sway_interp", .10f);
+    scale = ReadVariable(cvars, cache.swayScale, "l4n_vm_sway_scale", 1.6f);
 }
 
 void ReadRoster(void* entityList, void* engineClient, void* cvarSystem,

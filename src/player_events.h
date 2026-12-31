@@ -42,9 +42,10 @@ namespace ib {
 // Subscribe on the first valid survivor sample, when the client has loaded
 // the event descriptions. Never register a server-side listener on a host.
 class TipEvents final : public player_abi::GameEventListener {
-    enum class Action { Alert, Pack, WitchStart, WitchDeath, Incap, Death, Tank, BileStart, BileEnd, Reset };
+    enum class Action { Alert, Pack, WitchStart, WitchDeath, Incap, Death, Tank, BileStart, BileEnd, Hurt, Spit, Reset };
     struct Binding { const char* name; Action action; Tip kind=Tip::Count; };
     static constexpr Binding names[] = {
+        {"player_hurt", Action::Hurt, Tip::Acid}, {"entered_spit", Action::Spit, Tip::Acid},
         {"witch_harasser_set", Action::WitchStart, Tip::Witch}, {"witch_killed", Action::WitchDeath, Tip::KillWitch},
         {"player_incapacitated", Action::Incap}, {"player_death", Action::Death},
         {"tank_killed", Action::Tank, Tip::KillTank}, {"round_start", Action::Reset},
@@ -65,8 +66,8 @@ class TipEvents final : public player_abi::GameEventListener {
     // Lifecycle updates must still get through when all transient slots are
     // busy. Only the event thread accesses the set of provoked witches.
     std::bitset<2048> witches;
-    std::atomic<int> witchOwner{0}, bileOwner{0};
-    std::atomic<double> bileUntil{0};
+    std::atomic<int> witchOwner{0}, bileOwner{0}, acidOwner{0};
+    std::atomic<double> bileUntil{0}, acidUntil{0};
     std::atomic<unsigned> round{0};
     struct Totals {
         unsigned serial = 0;
@@ -95,6 +96,8 @@ class TipEvents final : public player_abi::GameEventListener {
         clearWitches();
         bileOwner = 0;
         bileUntil = 0;
+        acidOwner = 0;
+        acidUntil = 0;
         ++round;
     }
     // A dead AI can disappear between dispatch and the first visible hand.
@@ -124,6 +127,17 @@ class TipEvents final : public player_abi::GameEventListener {
     }
     void dispatch(player_abi::GameEvent& e, const Binding& binding) {
         if (binding.action == Action::Reset) { resetRound(); return; }
+        // player_hurt is frequent. Reject unrelated hits before querying the
+        // engine. L4D2 reuses DMG_ENERGYBEAM with other flags for Spitter acid.
+        if (binding.action == Action::Hurt) {
+            constexpr int spit = 1 << 10;
+            const int type = e.GetInt("type");
+            if (type && !(type & spit)) return;
+            if (!type) {
+                const char* weapon = e.GetString("weapon", "");
+                if (!weapon || _stricmp(weapon, "insect_swarm")) return;
+            }
+        }
         const int local = engine->GetLocalPlayer();
         if (local <= 0 || local > 64) return;
         if (const int owner = witchOwner.load(); owner && owner != local) clearWitches();
@@ -133,6 +147,17 @@ class TipEvents final : public player_abi::GameEventListener {
         Tip kind = binding.kind;
         int entity = 0;
         switch (binding.action) {
+        case Action::Spit: // First contact. Subsequent player_hurt ticks extend it.
+        case Action::Hurt: {
+            if (player != local) return;
+            // The puddle can still hurt a survivor after the Spitter dies.
+            const double now = clock();
+            const bool repeat = acidOwner.load() == local && acidUntil.load() > now;
+            acidOwner = local;
+            acidUntil = now + 2.;
+            if (repeat) return; // Refresh the same card without filling the event queue.
+            break;
+        }
         case Action::WitchStart:
             entity = e.GetInt("witchid");
             if (player != local || entity <= 0 || unsigned(entity) >= witches.size()) return;
@@ -232,6 +257,7 @@ public:
             totals.round = currentRound;
         }
         batch.witchActive = witchOwner.load() == local;
+        batch.acidUntil = acidOwner.load() == local ? acidUntil.load() : 0.;
         // Keep the deadline outside Motion, whose pose state gets reset after
         // a hidden hand. Both the event callback and now use steady_clock.
         if (out.biled) {
@@ -257,6 +283,7 @@ public:
             if (e.local != local || e.round != currentRound || now - e.time > 3.) continue;
             auto kind = e.kind;
             if (kind == Tip::Witch && !batch.witchActive) continue;
+            if (kind == Tip::Acid && batch.acidUntil <= now) continue;
             if (kind == Tip::Bile && !batch.bileActive && !out.biled && batch.bileUntil <= now) continue;
             if (e.action == Action::Death) {
                 kind = deathTip(e, list);

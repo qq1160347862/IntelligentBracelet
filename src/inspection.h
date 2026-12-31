@@ -1,10 +1,11 @@
 #pragma once
-#include "frame.h"
+#include "inspection_sway.h"
 #include <cstring>
 
 namespace ib {
 struct Inspection {
     HeldPose arms,gun;
+    InspectionSway sway;
     View camera{};
     Mat34 before{},after{};
     unsigned weapon=0;
@@ -23,12 +24,13 @@ struct Inspection {
     void clear() {
         last=shoveUntil=-1; active=false; movingGun=false; action=Action::Other;
         arms.count=gun.count=0;
+        sway.reset();
     }
     void begin(const Frame& f,double now,float sample,bool inspecting,bool shove) {
         const auto& p=f.player;
         camera=f.view; last=now; movingGun=false; sequence=p.sequence; weapon=p.weapon;
         active=inspecting;
-        if(!active) { arms.count=gun.count=0; shoveUntil=-1; }
+        if(!active) { arms.count=gun.count=0; shoveUntil=-1; sway.reset(); }
         if(active && p.dual) {
             if(shove) shoveUntil=now+.78;
             if(action==Action::Shove) shoveUntil=std::max(shoveUntil,now+.18);
@@ -64,7 +66,7 @@ struct Inspection {
     }
 
     void apply(Frame& f,const Rig& rig,int checksum,double now,float sample,bool inspecting,
-               bool shove,Mat34*& bones,Mat34* pose,bool& visible) {
+               bool shove,Mat34*& bones,Mat34* pose,bool& visible,ViewSway lag={}) {
         if(rig.separate) {
             begin(f,now,sample,inspecting,shove);
             if(active && (!lockLeft || !arms.count || arms.checksum!=checksum))
@@ -75,7 +77,8 @@ struct Inspection {
             if(lockLeft && rig.upper>=0)
                 arms.restore(f.view,rig,pose,checksum,rig.upper,lockWeight);
             if(f.player.dual && rig.hand>=0) before=pose[rig.hand];
-            if(rig.inspect(f.view,pose,sample,f.player.dual)) {
+            const auto target=sway.target(f,now,lag);
+            if(rig.inspect(target,pose,sample,f.player.dual)) {
                 visible=f.wrist.locate(rig,pose,f.view);
                 if(f.player.dual) {after=pose[rig.hand]; movingGun=true;}
                 bones=pose;

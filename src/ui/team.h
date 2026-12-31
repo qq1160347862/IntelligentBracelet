@@ -98,16 +98,18 @@ inline void drawTeam(Canvas& c,RosterAtlas* atlas,Plane p,const Frame& f,const h
         const int slot=n%4;
         const VitalSigns vital(a);
         const int face=atlas?atlas->face(slot,a.portrait):8;
-        const float pulse=vital.down?.08f+.92f*ease(f.pulse):0.f;
+        // The sign selects the mark. Death stays lit even at the pulse minimum.
+        const float status=a.dead?-1.f:(vital.down?.08f+.92f*ease(f.pulse):0.f);
         plate(-3,y,180,48);
         if(c.quality && atlas) {
-            surface(-66.6f,y,23,23,vital.color,-20.f-face,vital.hp,vital.bonus,pulse);
+            surface(-66.6f,y,23,23,vital.color,-20.f-face,vital.hp,vital.bonus,status);
         } else if(atlas) {
             image(-82.6f,y-16,32,32,face<8?128*face:512,face<8?0:256,128,128,
-                  vital.down?0xffff5a5a:white);
+                  a.dead?0xff484e54:vital.down?0xffff5a5a:white);
             if(atlas->ring(slot,vital))
                 image(-88.6f,y-22,44,44,920,128+slot*96,88,88,white);
-            if(vital.down) image(-82.6f,y-16,32,32,736,256,128,128,tint({},pulse));
+            if(status!=0) image(-82.6f,y-16,32,32,736,a.dead?384:256,128,128,
+                                a.dead?paper:tint({},status));
         } else c.rect(p,tex_health,-79,y-13,26,26,vital.color);
 
         // Keep the preview's Bender lettering where it covers the name.

@@ -149,6 +149,48 @@ void TestClassicColors() {
     Require(SamePalette(GetSettings(), defaults), "discarded theme overrides use classic defaults");
 }
 
+void TestInspectMotion() {
+    using namespace ib;
+    Sample ini;
+    const std::string legacy = "[Bracelet]\ninspection_toggle=0\ncheckX=0.50\n";
+    ini.Write(legacy);
+    SetSettingsPath(ini.path.c_str());
+    auto motion = Click(Click(Menu(false), "检视设置"), "检视晃动");
+    auto s = GetSettings();
+    Require(s.inspectBob && s.viewLag == ViewLag::Sync && s.viewLagTime == .10f &&
+            motion.find("同步 L4N") != motion.npos && motion.find("自定义滞后时间") == motion.npos &&
+            ini.Read() == legacy, "motion defaults leave the original INI untouched");
+
+    motion = Click(motion, "走动晃动   开", true);
+    motion = Click(motion, "随视角滞后时间", true);
+    auto edit = Click(motion, "自定义滞后时间   0.10 秒");
+    Click(edit, "+ 0.05 秒", true);
+    SetSettingsPath(ini.path.c_str());
+    s = GetSettings();
+    Require(!s.inspectBob && s.viewLag == ViewLag::Custom && s.viewLagTime == .15f,
+            "independent motion and custom lag settings persisted");
+    motion = Click(motion, "随视角滞后时间", true);
+    Require(GetSettings().viewLag == ViewLag::Off && motion.find("自定义滞后时间") == motion.npos,
+            "disabled lag hides the editor");
+    motion = Click(motion, "随视角滞后时间", true);
+    Require(GetSettings().viewLag == ViewLag::Sync && GetSettings().viewLagTime == .15f,
+            "sync preserves the custom value");
+    Click(motion, "恢复本页默认值", true);
+    s = GetSettings();
+    Require(s.inspectBob && s.viewLag == ViewLag::Sync && s.viewLagTime == .10f &&
+            !s.toggle && s.checkPos.x == .5f, "motion reset isolated from other inspection settings");
+
+    ini.Write("viewLag=2\nviewLagTime=9\n");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().viewLag == ViewLag::Custom && GetSettings().viewLagTime == .50f, "lag upper limit");
+    ini.Write("viewLag=0\nviewLagTime=-1\n");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().viewLag == ViewLag::Off && GetSettings().viewLagTime == 0, "lag lower limit");
+    ini.Write("viewLag=1.8\nviewLagTime=nan\n");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().viewLag == ViewLag::Sync && GetSettings().viewLagTime == .10f, "invalid lag settings");
+}
+
 void Test() {
     using namespace ib;
     Sample ini;
@@ -483,6 +525,7 @@ int main() {
     try {
         Test();
         TestClassicColors();
+        TestInspectMotion();
         std::puts("PASS: L4N menus, settings and diagnostics");
         return 0;
     } catch (const std::exception& e) {

@@ -8,6 +8,7 @@ namespace ib {
 struct WeaponBindings {
     int look[6]{};
     int shove=VK_RBUTTON;
+    int walk=0,duck=0;
     template<class Down>
     InspectionInput read(const TeamInput& team,int inspectKey,bool pressed,
                          const Player& player,Down down) const {
@@ -20,6 +21,8 @@ struct WeaponBindings {
             }
         }
         result.shove=player.dual && available(shove);
+        result.walking=available(walk);
+        result.crouched=available(duck);
         return result;
     }
 };

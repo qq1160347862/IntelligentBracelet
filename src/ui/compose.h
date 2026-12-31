@@ -92,7 +92,7 @@ inline void compose(DrawList& list,const Frame& f,const Layout& layout,bool qual
     // The dial and the notifications keep their original contrast.
     if(quality && s.scanlines) c.softenScanlines(first);
     if(quality && s.layered)
-        c.castShadow(first,(v.right*.012f-v.up*.022f)*(f.scale*std::sqrt(label.x.len2())),teamEnd);
+        detail.castShadow(first,(v.right*.012f-v.up*.022f)*(f.scale*std::sqrt(label.x.len2())),teamEnd);
     drawNotifications(c,f,label);
 }
 } // namespace ib::ui

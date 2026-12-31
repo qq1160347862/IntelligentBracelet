@@ -39,7 +39,7 @@ class Tips {
             for(int i=0;i<count;++i)
                 if(info(live[i].type)) live[i].end=std::min(live[i].end,now+leave);
         }
-        if(type<=Tip::Witch) {
+        if(type<=Tip::Acid) {
             for(int i=0;i<count;++i) if(live[i].type==type) {
                 live[i].end=now+duration(type);
                 return;
@@ -47,9 +47,9 @@ class Tips {
             for(int i=0;i<pending;++i) if(queue[i]==type) return;
         }
         if(pending<capacity) queue[pending++]=type;
-        else if(type<=Tip::Witch) {
+        else if(type<=Tip::Acid) {
             // A kill burst must not permanently suppress a persistent alert.
-            for(int i=pending-1;i>=0;--i) if(queue[i]>Tip::Witch) {
+            for(int i=pending-1;i>=0;--i) if(queue[i]>Tip::Acid) {
                 std::move(queue+i+1,queue+pending,queue+i);
                 queue[pending-1]=type;
                 break;
@@ -59,7 +59,8 @@ class Tips {
     void sample(const Player& p,double now) {
         const bool bile=p.biled || p.alerts.bileActive;
         const unsigned active=(p.incapacitated && p.health<100?1u:0u) | (p.tongue?2u:0u)
-                            | (bile?4u:0u) | (p.onFire?8u:0u) | (p.alerts.witchActive?16u:0u);
+                            | (bile?4u:0u) | (p.onFire?8u:0u) | (p.alerts.witchActive?16u:0u)
+                            | (p.alerts.acidUntil>now?32u:0u);
         if(!p.onFire && (hazards&8u)) fireEnd=now+2;
         const double previousBileEnd=bileEnd;
         if(bile) bileEnd=0;
@@ -70,6 +71,7 @@ class Tips {
         if(p.alerts.count && p.alerts.serial!=lastSerial) {
             for(unsigned i=0;i<p.alerts.count;++i) {
                 const Tip t=p.alerts.items[i];
+                if(t==Tip::Acid && p.alerts.acidUntil<=now) continue;
                 if(t==Tip::Bile && !bile) {
                     if(p.alerts.bileUntil<0) bileEnd=now+2;
                     else if(bileEnd<=now) continue;
@@ -81,7 +83,7 @@ class Tips {
         // A restored pose can still be within the two-second tail. Recover
         // that one card without treating the old effect as a new application.
         if(!(hazards&4u) && bileEnd>now && bileEnd!=previousBileEnd) enqueue(Tip::Bile,now);
-        for(unsigned i=0;i<=unsigned(Tip::Witch);++i) if((active&~hazards)&(1u<<i)) enqueue(Tip(i),now);
+        for(unsigned i=0;i<=unsigned(Tip::Acid);++i) if((active&~hazards)&(1u<<i)) enqueue(Tip(i),now);
         hazards=active;
     }
     void reflow(double now,bool reset) {
@@ -129,6 +131,7 @@ public:
             auto& a=live[i];
             if(a.type==Tip::Fire) a.end=f.player.onFire?now+2:fireEnd;
             if(a.type==Tip::Bile) a.end=(hazards&4u)?now+2:bileEnd;
+            if(a.type==Tip::Acid) a.end=f.player.alerts.acidUntil;
             if(a.type==Tip::Rescue || a.type==Tip::Witch)
                 a.end=(hazards&(1u<<unsigned(a.type)))?now+1:std::min(a.end,now+leave);
             if(info(a.type) && !f.settings.infoTips) a.end=std::min(a.end,now+leave);
@@ -155,6 +158,7 @@ public:
                  (type==Tip::Fire && !f.player.onFire && now>=fireEnd) ||
                  (type==Tip::Bile && !(hazards&4u) && now>=bileEnd) ||
                  (type==Tip::Witch && !(hazards&16u)) ||
+                 (type==Tip::Acid && f.player.alerts.acidUntil<=now) ||
                  (info(type) && !f.settings.infoTips))) {
                 unsigned busy=0,slot=0;
                 for(int i=0;i<count;++i) busy|=1u<<live[i].slot;
@@ -166,7 +170,9 @@ public:
                     const int below=count-1-above;
                     row=above<=below?-float(above+1):float(below+1);
                 }
-                const double expiry=type==Tip::Bile && !(hazards&4u)?bileEnd:now+duration(type);
+                double expiry=now+duration(type);
+                if(type==Tip::Bile && !(hazards&4u)) expiry=bileEnd;
+                if(type==Tip::Acid) expiry=f.player.alerts.acidUntil;
                 live[count++]={type,now,expiry,now,row,row,slot};
                 nextCard=now+stagger;
             }

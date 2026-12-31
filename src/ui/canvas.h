@@ -52,6 +52,7 @@ class Canvas {
     const Layout& panel;
     OutputGeometry* const tracking;
     const unsigned glitch;
+    ShadowFilter shadowFilter;
     static constexpr unsigned capacity=DrawList::capacity;
 public:
     static constexpr int resolution=DrawList::resolution;
@@ -78,13 +79,14 @@ public:
         list.vertices[list.used++]=a; list.vertices[list.used++]=b; list.vertices[list.used++]=c;
         list.vertices[list.used++]=c; list.vertices[list.used++]=d; list.vertices[list.used++]=a;
     }
+    void skipShadowSince(unsigned first) {shadowFilter={first,mark()};}
     void castShadow(unsigned first,Vec delta,unsigned teamEnd=0) {
         // Insert a soft, displaced copy below the layer in the same draw.
         // Do not change the black tracks, 000 ghosts, dividers or emblems.
         unsigned end=list.used;
         for(unsigned i=first;i<end;i+=6) {
             const auto& v=list.vertices[i];
-            if(!OutputGeometry::casts(v)) continue;
+            if(!shadowFilter.casts(i,v)) continue;
             if(list.used+6>capacity) {
                 if(tracking) tracking->invalid=true;
                 return;
@@ -104,7 +106,7 @@ public:
                 list.vertices[list.used++]=copy;
             }
         }
-        if(tracking) tracking->shadows(first,end,list.vertices,delta);
+        if(tracking) tracking->shadows(first,end,list.vertices,delta,shadowFilter);
         std::rotate(list.vertices+first,list.vertices+end,list.vertices+list.used);
     }
     Vertex symbol(Vec p,const Sprite& s,float x,float y,DWORD color) const {

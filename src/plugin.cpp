@@ -207,7 +207,7 @@ public:
         if(!processTerminating) shutdown(false);
     }
     const char* GetName() override {return "IntelligentBracelet";}
-    const char* GetVersion() override {return "1.4.0";}
+    const char* GetVersion() override {return "1.4.1";}
     void OnModuleLoaded(const char* name,std::uintptr_t handle) override {
         if(!name || !handle) return;
         auto mod=reinterpret_cast<HMODULE>(handle);

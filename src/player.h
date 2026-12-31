@@ -50,6 +50,7 @@ struct Player {
     Medical medical = Medical::None;  // Carried packs are independent of loaded upgraded ammo.
     Medicine medicine = Medicine::None;
     float speed = 0;  // Horizontal units per second, independent of jumping and falling.
+    bool crouched = false, walking = false, airborne = false;
     bool tongue = false;
     TipBatch alerts;
     bool lowMagazine() const { return clip>=0 && clip<=capacity/4; }
@@ -58,6 +59,7 @@ struct Player {
 // Call on the game thread. Only a living local survivor yields a valid snapshot.
 bool ReadPlayer(void* entityList, void* engineClient, void* cvarSystem,
                 int localIndex, Player& out) noexcept;
+void ReadViewSway(void* cvarSystem, float& seconds, float& scale) noexcept;
 // Request only for the team page. now is a monotonic clock in seconds.
 void ReadRoster(void* entityList, void* engineClient, void* cvarSystem,
                 int localIndex, double now, Roster& out) noexcept;

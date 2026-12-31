@@ -9,14 +9,16 @@ inline Rgba healthText(const Frame& f) {
 inline void inventory(Canvas& c,const Plane& p,const Frame& f) {
     const Player& a=f.player;
     const bool low=a.lowMagazine();
+    const unsigned hazards=c.mark();
     for(int i=0;i<2 && f.hazards[i]!=Hazard::None;i++) {
         bool fire=f.hazards[i]==Hazard::Fire;
         Rgba color=fire?Rgba{255,48,30,255}:healthText(f);
         const auto& glyph=fire?tex_fireammo:tex_bile;
         Box b=c.box(i?Part::SecondHazard:Part::FirstHazard);
-        c.rect(p,glyph,b.x-2,b.y-2,b.w+4,b.h+4,0xba000000);
         c.rect(p,glyph,b,tint(color,f.flash));
     }
+    // Include every glitch strip, but keep shadows on inventory uses of the same sprites.
+    c.skipShadowSince(hazards);
     const DWORD clip=low?red:0xffffffffu;
     Rgba auxiliary=f.settings.text;
     const DWORD frag=tint(auxiliary);

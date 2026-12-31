@@ -36,7 +36,7 @@ void Test(HMODULE dll) {
     Require(plugin && plugin == factory(), "expected a single plugin instance");
     Require(plugin->GetInterfaceVersion() == 2, "expected IL4NPlugin version 2");
     Require(plugin->GetName() && *plugin->GetName(), "empty plugin name");
-    Require(plugin->GetVersion() && !std::strcmp(plugin->GetVersion(), "1.4.0"), "unexpected plugin version");
+    Require(plugin->GetVersion() && !std::strcmp(plugin->GetVersion(), "1.4.1"), "unexpected plugin version");
     auto title = plugin->RequestHudMenu(true);
     Require(title && std::strstr(title, "智能手环"), "missing Chinese menu entry");
     auto menu = plugin->RequestHudMenu(false);

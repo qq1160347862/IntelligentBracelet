@@ -9,6 +9,8 @@ struct Event final : GameEvent {
     int actor, pack, killer;
     bool bot=false, abort=false;
     const char* species="";
+    const char* weapon="";
+    int damageType=0;
     Event(const char* name_, int actor_, int pack_, int killer_) :
         name(name_), actor(actor_), pack(pack_), killer(killer_) {}
     const char* GetName() const override { return name; }
@@ -21,6 +23,7 @@ struct Event final : GameEvent {
         return fallback;
     }
     int GetInt(const char* key, int fallback) override {
+        if (!std::strcmp(key, "type")) return damageType;
         if (!std::strcmp(key, "userid")) return actor;
         if (!std::strcmp(key, "attacker")) return killer;
         if (!std::strcmp(key, "upgradeid") || !std::strcmp(key, "victim") ||
@@ -30,11 +33,12 @@ struct Event final : GameEvent {
     std::uint64_t GetUint64(const char*, std::uint64_t fallback) override { return fallback; }
     float GetFloat(const char*, float fallback) override { return fallback; }
     const char* GetString(const char* key, const char* fallback) override {
+        if (!std::strcmp(key, "weapon")) return weapon;
         return !std::strcmp(key, "victimname") ? species : fallback;
     }
 };
 struct EventHost final : GameEventManager {
-    static constexpr int expected=14;
+    static constexpr int expected=16;
     GameEventListener* listener = nullptr;
     int count = 0, removals = 0;
     const char* names[expected+1]{};

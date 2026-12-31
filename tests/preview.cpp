@@ -5,6 +5,7 @@
 #include "../src/pose.h"
 #include "../src/render.h"
 #include "../src/outputs.h"
+#include "../src/ui/compose.h"
 #include "../src/motion.h"
 #include "../src/team_input.h"
 #include "portrait_host.h"
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -46,6 +48,47 @@ void Check(HRESULT result, const char* where) {
     if (FAILED(result)) {
         std::fprintf(stderr, "%s: HRESULT %08lX\n", where, static_cast<unsigned long>(result));
         throw std::runtime_error(where);
+    }
+}
+
+void CheckHazardGeometry() {
+    using namespace ib;
+    #include "layout.inc"
+    auto list=std::make_unique<ui::DrawList>();
+    for(bool checking:{false,true}) for(int pass=0;pass<=6;++pass) {
+        Frame f{};
+        f.view.forward={1,0,0}; f.view.right={0,1,0}; f.view.up={0,0,1};
+        f.wrist={{20,0,0},f.view.forward,f.view.right,f.view.up};
+        f.health=100; f.checking=checking;
+        f.settings.bars.scale=f.settings.outer.scale=0;
+        f.settings.quality=pass!=0; f.settings.layered=pass!=1;
+        f.fx.glitch=pass>2?pass-2:0;
+        f.player={100,100,0,27,30,154,1};
+        f.player.kind=Throwable::Bile;
+        f.player.upgrade=Upgrade::Fire;
+        // Hold the layout fixed and reuse both sprites as inventory items.
+        auto draw=[&] {
+            OutputGeometry track{};
+            ui::compose(*list,f,baked[LayoutKey(checking,true,true)],f.settings.quality,&track,nullptr);
+            Require(!track.invalid && track.count,"missing hazard output ranges");
+            return track.ranges[track.count-1];
+        };
+        const auto base=draw();
+        std::vector<ib::Vertex> plain(list->vertices,list->vertices+list->used);
+        f.hazards[0]=Hazard::Fire; f.hazards[1]=Hazard::Bile;
+        const auto ammo=draw();
+        Require(ammo.part==SurfacePart::Ammo && ammo.begin==base.begin && ammo.begin<plain.size() &&
+                list->used>=plain.size()+12,"hazards shifted preceding layers");
+        if(pass>=2)
+            Require(ammo.shadowBegin==base.shadowBegin && ammo.shadowEnd==base.shadowEnd &&
+                    ammo.shadowEnd>ammo.shadowBegin && ammo.end==list->used,"hazards changed shadow tracking");
+        const auto extra=list->used-plain.size();
+        Require(!std::memcmp(list->vertices,plain.data(),ammo.begin*sizeof(ib::Vertex)) &&
+                !std::memcmp(list->vertices+ammo.begin+extra,plain.data()+ammo.begin,
+                             (plain.size()-ammo.begin)*sizeof(ib::Vertex)),"hazards changed other sprites or shadows");
+        for(size_t i=ammo.begin;i<ammo.begin+extra;++i)
+            Require(list->vertices[i].c==0xffff301e || list->vertices[i].c==ui::tint(ui::healthText(f)),
+                    "dark underlay on a fire or bile status icon");
     }
 }
 
@@ -684,7 +727,48 @@ void SampleRoster(Device& device,Fixture& arm,const float* display,bool fallback
     Require(base!=draw(),"roster ignored item type setting");
     f.settings.throwableIcons=true;
     f.pulse=0;
-    Require(base!=draw(),"no incapacitation blink");
+    {
+        // Limit measurements to the actual pulsing silhouette. The exposed
+        // corners of its bounding box may be a bright part of the arm.
+        const auto dim=draw();
+        Require(base!=dim,"no incapacitation blink");
+        auto litSpan=[&](const Pixels& pixels) {
+            int lo=H,hi=-1;
+            for(unsigned i=0;i<pixels.size();++i) {
+                if(base[i]==dim[i]) continue;
+                const auto rgb=pixels[i];
+                if(GetRValue(rgb)>165 && GetGValue(rgb)>165 && GetBValue(rgb)>165) {
+                    lo=std::min(lo,int(i/W)); hi=std::max(hi,int(i/W));
+                }
+            }
+            return hi-lo;
+        };
+        const auto original=row[2];
+        row[2].dead=true; // death overrides a stale incapacitation bit
+        const auto dead=draw(true);
+        f.pulse=1;
+        Require(dead==draw(),"flatline must stay lit");
+        const int flat=litSpan(dead),ecg=litSpan(base);
+        if(flat<=0 || flat>=ecg) {
+            Save(dir+"-flatline-failed.bmp",dead);
+            std::fprintf(stderr,"ECG height %d, flatline height %d\n",ecg,flat);
+            Require(false,"expected ECG and shorter flatline");
+        }
+        const auto other=row[1];
+        row[1].incapacitated=true; row[1].health=235; row[1].maxHealth=300;
+        row[2].kind=Throwable::None; row[2].medical=Medical::None;
+        Save(dir+"-vitals.bmp",draw(true));
+        row[1]=other;
+        row[2]=original;
+        row[2].incapacitated=false;
+        row[2].health=50; row[2].maxHealth=100;
+        const auto revived=draw();
+        f.pulse=0;
+        Require(revived!=dead && revived!=base && revived==draw(),"revived portrait");
+        row[2]=original;
+        f.pulse=1;
+        Require(draw()==base,"status change damaged portrait cache");
+    }
     f.pulse=1; f.fx.glitch=2;
     Require((base!=draw(true))==!fallback,"roster glitch path");
     f.fx.glitch=0; f.scroll=.45f;
@@ -733,6 +817,17 @@ void SampleRoster(Device& device,Fixture& arm,const float* display,bool fallback
     Require(tips!=moved && moved==draw(true),"roster transform");
     Save(dir+"-moved.bmp",moved);
     f.settings.overall={};
+    // Exercise every mixed Chinese/English card on both render paths.
+    constexpr Tip species[][5]={
+        {Tip::KillSmoker,Tip::KillBoomer,Tip::KillHunter,Tip::KillSpitter,Tip::KillJockey},
+        {Tip::KillCharger,Tip::KillTank,Tip::KillWitch,Tip::Witch,Tip::Light}
+    };
+    for(unsigned group=0;group<2;++group) {
+        for(unsigned i=0;i<5;++i) f.tips.cards[i].type=species[group][i];
+        const auto names=draw();
+        Require(names!=tips && names==draw(true),"special infected names with output targets");
+        Save(dir+"-names"+std::to_string(group)+".bmp",names);
+    }
     f.tips={};
     ib::ResetGraphics();
     Require(draw()==base,"roster resources not restored");
@@ -748,7 +843,7 @@ void SampleRoster(Device& device,Fixture& arm,const float* display,bool fallback
         Require(ordinary==draw(true),"ordinary MOD portrait changed with output targets");
         Save(dir+"-ordinary.bmp",ordinary);
     }
-    std::printf("PASS: roster, scrolling, masks, five tips, transforms, reset (%s)\n",
+    std::printf("PASS: roster, ECG, flatline, revival, scrolling, masks, five tips, transforms, reset (%s)\n",
                 fallback?"fallback":"inspect");
 }
 
@@ -873,6 +968,7 @@ bool Preview(Device& device, const std::string& name, int mode, Pixels* fallback
 
 int main(int argc, char** argv) {
     try {
+        CheckHazardGeometry();
         std::filesystem::create_directories("build/preview");
         const bool tips=argc==2 && !std::strcmp(argv[1],"-tips");
         const bool team=argc==2 && !std::strcmp(argv[1],"-team");

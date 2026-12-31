@@ -2,7 +2,7 @@
 
 namespace ib {
 enum class Tip : unsigned char {
-    Rescue, Tongue, Bile, Fire, Witch,
+    Rescue, Tongue, Bile, Fire, Witch, Acid,
     Adrenaline, Pills, Kit, Explosive, Incendiary, Defib,
     KillSmoker, KillBoomer, KillHunter, KillSpitter, KillJockey, KillCharger, KillTank, KillWitch,
     StayClose, Light, Shove, Crouch, BileJar, Alarm, Count
@@ -18,6 +18,7 @@ struct TipBatch {
     // Absolute steady-clock deadline. A negative value denotes a standalone
     // snapshot (e.g. offline preview) without the event listener.
     double bileUntil=-1;
+    double acidUntil=0; // Two seconds from the latest local spit damage tick.
     void add(Tip type) {
         if(count<capacity) {
             items[count++]=type;

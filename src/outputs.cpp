@@ -11,7 +11,7 @@ void OutputGeometry::start(SurfacePart part,const Plane& p,unsigned index) {
     if(count) ranges[count-1].end=index;
     ranges[count++]={part,p,index,index,0,0,{}};
 }
-void OutputGeometry::shadows(unsigned first,unsigned end,const Vertex* vertices,Vec offset) {
+void OutputGeometry::shadows(unsigned first,unsigned end,const Vertex* vertices,Vec offset,ShadowFilter filter) {
     if(first==end || invalid || !count) return;
     ranges[count-1].end=end;
     unsigned shadow=first;
@@ -21,7 +21,7 @@ void OutputGeometry::shadows(unsigned first,unsigned end,const Vertex* vertices,
         s.offset=(s.part==SurfacePart::Squad || s.part==SurfacePart::Rows)?offset*.32f:offset;
         s.shadowBegin=shadow;
         for(unsigned j=s.begin;j<s.end;j+=6)
-            if(casts(vertices[j])) shadow+=6;
+            if(filter.casts(j,vertices[j])) shadow+=6;
         s.shadowEnd=shadow;
     }
     // castShadow rotates the copies to the front of this layer.

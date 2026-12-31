@@ -84,7 +84,16 @@ FrameBuilder::Result FrameBuilder::capture(const host::Interfaces& game,FrameQue
     const auto keys=input.sample(game,f,now,motion.inspecting());
     const bool interrupt=inspection.interrupted(f.player,now,motion.inspecting(),keys);
     const float sample=motion.update(f,now,keys.pressed,interrupt);
-    inspection.apply(f,rig,checksum,now,sample,motion.inspecting(),keys.shove,bones,pose,visible);
+    ViewSway lag{};
+    if(sample>0 && rig.separate) {
+        f.player.walking|=keys.walking;
+        f.player.crouched|=keys.crouched;
+        if(f.settings.viewLag==ViewLag::Sync)
+            ReadViewSway(game.cvars,lag.seconds,lag.scale);
+        else if(f.settings.viewLag==ViewLag::Custom)
+            lag={f.settings.viewLagTime,1.6f};
+    }
+    inspection.apply(f,rig,checksum,now,sample,motion.inspecting(),keys.shove,bones,pose,visible,lag);
     if(!visible) { input.team.close(); return Result::Ignored; }
     if(input.team.update(f,now,motion.acceptingInput())) {
         ReadRoster(game.entities,game.api,game.cvars,local,now,f.roster);

@@ -15,6 +15,8 @@ struct Layer {
     Offset pos, rot;
 };
 
+enum class ViewLag { Off = 0, Sync = 1, Custom = 2 };
+
 struct Settings {
     bool enabled = true;
     bool spin = true;
@@ -56,6 +58,9 @@ struct Settings {
     bool status = true;
     bool compass = true;
     Offset checkPos;
+    bool inspectBob = true;
+    ViewLag viewLag = ViewLag::Sync;
+    float viewLagTime = .10f; // Custom time in seconds, independent of L4N's live value.
 
     bool particlesVisible() const {
         return particles && particleDensity>0 && particleBrightness>0 &&

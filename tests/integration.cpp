@@ -46,16 +46,21 @@ void runtimeChecks() {
           f.team==1 && f.detail==0 && f.settings.quality,"automatic fallback retains quality preference");
     WeaponBindings bindings;
     bindings.look[0]=VK_RBUTTON;
+    bindings.walk=VK_RBUTTON;
+    bindings.duck=VK_LCONTROL;
     auto down=[](int vk){return vk==VK_RBUTTON;};
     auto read=[&]{return bindings.read(team,f.settings.key,false,f.player,down);};
     auto state=read();
     Inspection hold;
     hold.begin(f,1.03,20,true,state.shove);
-    check(!state.weaponLook && !state.shove && !hold.lockLeft,"page switch owns the right button");
+    check(!state.weaponLook && !state.shove && !state.walking && !hold.lockLeft,"page switch owns the right button");
     team.release(key);
     state=read();
     hold.begin(f,1.04,20,true,state.shove);
     check(state.shove && state.weaponLook && hold.lockLeft,"normal right button after switch release");
+    check(state.walking && !state.crouched,"mapped slow walk");
+    state=bindings.read(team,f.settings.key,false,f.player,[](int vk){return vk==VK_LCONTROL;});
+    check(state.crouched && !state.walking,"mapped crouch");
     bindings.shove='Q';
     check(!read().shove,"a remapped shove must not poll the right button");
 

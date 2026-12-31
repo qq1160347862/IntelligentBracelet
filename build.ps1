@@ -156,7 +156,7 @@ try {
     # Publish only after all requested checks pass. A bad version resource
     # must never redirect a dev build into the maintenance / previous folder.
     $version = (Get-Item -LiteralPath $stagedDll).VersionInfo.ProductVersion
-    if ($version -cne '1.4.0') { throw "Unexpected build version: $version" }
+    if ($version -cne '1.4.1') { throw "Unexpected build version: $version" }
     $publishDir = Join-Path 'dist' $version
     $dll = Join-Path $publishDir $dllName
     New-Item -ItemType Directory -Force -Path $publishDir, "$publishDir\sdk", "$publishDir\licenses" | Out-Null

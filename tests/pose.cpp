@@ -1,5 +1,5 @@
 // Uses synthetic MDLs by default. Run tools/arm_fixture.py for all eight stock rigs.
-#include "../src/pose.h"
+#include "../src/inspection.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -76,6 +76,37 @@ void animation(const Rig& rig, const Bones& bind, float fov) {
         left[i] = i == rig.upper || (p >= 0 && left[p]);
     }
     CHECK(left[rig.hand] && left[rig.ulna]);
+    // Keep the wrist, held grip and displayed bones in the same pose.
+    // No pose adjustment may leak to the engine, right arm or camera.
+    for(bool dual:{false,true}) {
+        Frame sample{};
+        sample.view=view;
+        sample.player.dual=dual;
+        sample.player.speed=260;
+        Inspection inspect;
+        Bones source=normal, output=normal, still=normal;
+        CHECK(rig.inspect(view,still.data(),20,dual));
+        bool visible=false;
+        for(int step=0;step<=20;++step) {
+            Mat34* data=source.data();
+            inspect.apply(sample,rig,123,step*.01,20,true,false,data,output.data(),visible);
+            CHECK(visible && data==output.data() && inspect.movingGun==dual);
+            if(dual) CHECK(close(inspect.after.col(3),output[rig.hand].col(3)));
+        }
+        CHECK(!close(output[rig.hand].col(3),still[rig.hand].col(3)));
+        CHECK(!std::memcmp(source.data(),normal.data(),rig.count*sizeof(Mat34)));
+        CHECK(!std::memcmp(&sample.view,&view,sizeof(View)));
+        Wrist wrist;
+        CHECK(wrist.locate(rig,output.data(),view) && close(wrist.center,sample.wrist.center));
+        for(int i=0;i<rig.count;++i) {
+            if(!left[i]) CHECK(!std::memcmp(&output[i],&normal[i],sizeof(Mat34)));
+            else if(i!=rig.upper) {
+                const int p=rig.joint[i].parent;
+                CHECK(close(output[p].inverse(output[i].col(3)-output[p].col(3)),
+                            still[p].inverse(still[i].col(3)-still[p].col(3))));
+            }
+        }
+    }
     HeldPose held;
     held.remember(view,rig,normal.data(),123);
     Bones disturbed=normal;

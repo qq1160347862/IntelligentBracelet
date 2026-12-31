@@ -60,6 +60,37 @@ void rescue() {
     CHECK(!t.f.tips.count);
 }
 
+void acid() {
+    Test t;
+    auto& p=t.f.player;
+    p.alerts.acidUntil=2.;
+    t.event(Tip::Acid);
+    t.step(30);
+    CHECK(t.f.tips.count==1 && t.card().type==Tip::Acid);
+    const auto slot=t.card().slot;
+    for(int i=0;i<20;++i) {
+        p.alerts.acidUntil=t.tick/60.+2.;
+        t.step(15);
+        CHECK(t.f.tips.count==1 && t.card().slot==slot && t.card().opacity==1);
+    }
+    p.onFire=true;
+    t.step(30);
+    CHECK(t.f.tips.count==2 && t.card(1).type==Tip::Fire);
+    t.step(70); // 115 frames after the last damage tick.
+    CHECK(t.card().type==Tip::Acid && t.card().opacity<1 && t.card().slide>0);
+    t.step(6);
+    CHECK(t.f.tips.count==1 && t.card().type==Tip::Fire);
+    t.event(Tip::Acid); // Late dispatch must not revive an expired alert.
+    t.step(30);
+    CHECK(t.f.tips.count==1 && t.card().type==Tip::Fire);
+    p.alerts.acidUntil=t.tick/60.+2.; // Recover even if the event queue overflowed.
+    t.step(30);
+    CHECK(t.f.tips.count==2 && t.card(1).type==Tip::Acid);
+    p.alerts.acidUntil=0;
+    t.step();
+    CHECK(t.f.tips.count==1 && t.card().type==Tip::Fire);
+}
+
 void bileGap() {
     Motion motion;
     Frame frame{};
@@ -313,6 +344,7 @@ void quiet() {
 }
 int main() {
     rescue();
+    acid();
     bileGap();
     poseAndSession();
     visibilityAndFallback();

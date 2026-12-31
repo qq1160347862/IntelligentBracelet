@@ -202,8 +202,8 @@ quality.write(out/'quality.bin')
 resources = ['101 RCDATA "build\\\\atlas.bin"', '102 RCDATA "build\\\\quality.bin"']
 resources.append(r'''
 1 VERSIONINFO
-FILEVERSION 1,4,0,0
-PRODUCTVERSION 1,4,0,0
+FILEVERSION 1,4,1,0
+PRODUCTVERSION 1,4,1,0
 FILEFLAGS 0x0
 FILETYPE 2
 BEGIN
@@ -212,8 +212,8 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "Intelligent Bracelet for L4N\0"
-   VALUE "FileVersion", "1.4.0\0"
-   VALUE "ProductVersion", "1.4.0\0"
+   VALUE "FileVersion", "1.4.1\0"
+   VALUE "ProductVersion", "1.4.1\0"
    VALUE "OriginalFilename", "IntelligentBracelet.dll\0"
    VALUE "ProductName", "IntelligentBracelet\0"
   END

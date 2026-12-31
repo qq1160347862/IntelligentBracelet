@@ -26,13 +26,13 @@ void (*refreshDiagnostics)()=nullptr;
 std::wstring ini;
 const char* warning = "";
 
-enum Page { Root, Style, Health, Temp, TextColor, Inspect, CheckPose, TipOptions,
+enum Page { Root, Style, Health, Temp, TextColor, Inspect, CheckPose, InspectMotion, TipOptions,
             Rendering, Overall, OverallAngles, Details, DetailPose, Bars, BarAngles, Outer, OuterAngles,
             Effects, ScanOptions, ParticleOptions, ParticleColor,
             Bindings, Keys, TeamKeys, System, Report, Confirm, Edit, IniOnly };
 constexpr const char* titles[] = {
     "智能手环 IntelligentBracelet", "外观与颜色", "生命颜色",
-    "临时生命颜色", "辅助文字颜色", "检视设置", "检视位置", "动态提示",
+    "临时生命颜色", "辅助文字颜色", "检视设置", "检视位置", "检视晃动", "动态提示",
     "渲染与分层", "整体界面", "整体界面角度", "详细信息", "详细信息位置与角度", "血量与箭头", "血量与箭头角度", "内圈刻度与指南针", "内圈刻度与指南针角度",
     "全息特效", "扫描设置", "粒子设置", "粒子颜色",
     "编辑按钮", "检视按键", "队友界面切换键", "诊断与重置", "挂载状态", "恢复全部默认设置", "微调"
@@ -79,18 +79,18 @@ void SeparateKeys(Settings& s) {
     if (s.teamKey == s.key) s.teamKey = s.key == VK_XBUTTON1 ? VK_XBUTTON2 : VK_XBUTTON1;
 }
 
-enum Kind { Switch, Pipeline, Mode, KeyCode, Channel, Angle, SignedAngle, Shift, Scale,
-            Intensity, ParticleScale, Speed, ScanMultiplier };
+enum Kind { Switch, Pipeline, Mode, LagMode, KeyCode, Channel, Angle, SignedAngle, Shift, Scale,
+            Intensity, ParticleScale, Speed, ScanMultiplier, LagSeconds };
 struct Limits { float low, high, steps[3]; int decimals; };
 constexpr Limits limits[] = {
-    {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 1, {}, 0}, {1, 254, {}, 0},
+    {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 2, {}, 0}, {1, 254, {}, 0},
     {0, 255, {1, 10, 50}, 0},
     {0, 360, {1, 10, 90}, 0}, {-180, 180, {1, 10, 90}, 0},
     {-10, 10, {.01f, .1f, 1}, 2}, {0, 10, {.01f, .1f, 1}, 2},
     {0, 2, {.01f, .1f, .5f}, 2}, {.5f, 2, {.01f, .1f, .5f}, 2}, {0, 3, {.01f, .1f, .5f}, 2},
-    {0, 20, {1, 5, 10}, 0}
+    {0, 20, {1, 5, 10}, 0}, {0, .50f, {.01f, .05f, .10f}, 2}
 };
-static_assert(std::size(limits) == ScanMultiplier + 1);
+static_assert(std::size(limits) == LagSeconds + 1);
 
 // The same bindings define the INI spelling, menu grouping, range and precision.
 struct Field {
@@ -104,6 +104,7 @@ struct Field {
     void assign(Settings& s, float v) const {
         const auto& lim = limits[kind];
         if (!std::isfinite(v) || (kind == KeyCode && (v < 1 || v > 254))) return;
+        if (kind == LagMode && (v < lim.low || v > lim.high || v != std::round(v))) return;
         v = std::clamp(v, lim.low, lim.high);
         write(s, lim.decimals ? std::round(v * 100) / 100 : std::round(v));
     }
@@ -184,6 +185,9 @@ constexpr Field fields[] = {
     BIND(CheckPose, Shift, checkX, "检视位置 X", checkPos.x),
     BIND(CheckPose, Shift, checkY, "检视位置 Y", checkPos.y),
     BIND(CheckPose, Shift, checkZ, "检视位置 Z", checkPos.z),
+    BIND(InspectMotion, Switch, inspectBob, "走动晃动", inspectBob),
+    BIND(InspectMotion, LagMode, viewLag, "随视角滞后时间", viewLag),
+    BIND(InspectMotion, LagSeconds, viewLagTime, "自定义滞后时间", viewLagTime),
     // Key fields own their capture pages. Only Bindings lists these actions.
     BIND(Keys, KeyCode, inpect_bind, titles[Keys], key),
     BIND(TeamKeys, KeyCode, team_bind, titles[TeamKeys], teamKey),
@@ -201,6 +205,7 @@ std::string Number(float n, Kind kind) {
 std::string DisplayNumber(float n, Kind kind) {
     auto value = Number(n, kind);
     if (kind == ScanMultiplier) value += "倍";
+    if (kind == LagSeconds) value += " 秒";
     return value;
 }
 
@@ -324,6 +329,13 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0) 
         if (f.kind == Switch) item(label + (f.read(s) ? "   开" : "   关"), page, Flip, i);
         else if (f.kind == Pipeline) item(label + (s.quality ? "   质量" : "   兼容"), page, Flip, i);
         else if (f.kind == Mode) item(label + (s.toggle ? "   点按切换" : "   按住 0.4 秒"), page, Flip, i);
+        else if (f.kind == LagMode)
+            item(label + (s.viewLag == ViewLag::Sync ? "   同步 L4N" :
+                          s.viewLag == ViewLag::Custom ? "   自定义" : "   关闭"), page, Flip, i);
+        else if (f.kind == LagSeconds) {
+            if (s.viewLag == ViewLag::Custom)
+                item(label + "   " + DisplayNumber(f.read(s), f.kind), Edit, Open, i);
+        }
         else item(label, Edit, Open, i);
     }
     switch (page) {
@@ -332,7 +344,7 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0) 
     case Effects: sub(ScanOptions); sub(ParticleOptions); break;
     case ParticleOptions: sub(ParticleColor); break;
     case Style: sub(Health); sub(Temp); sub(TextColor); break;
-    case Inspect: sub(CheckPose); break;
+    case Inspect: sub(CheckPose); sub(InspectMotion); break;
     case Bindings: item("恢复默认按键和触发方式", Bindings, ResetKeys); break;
     case Keys:
     case TeamKeys: {
@@ -418,6 +430,10 @@ const char* __cdecl Select(void* data) {
         return Build(System, GetSettings(), true);
     }
     if (op == Flip && page == f.page && f.kind <= Mode) f.write(s, 1 - f.read(s));
+    else if (op == Flip && page == f.page && f.kind == LagMode) {
+        s.viewLag = s.viewLag == ViewLag::Sync ? ViewLag::Custom :
+                    s.viewLag == ViewLag::Custom ? ViewLag::Off : ViewLag::Sync;
+    }
     else if (op == ResetKeys && page == Bindings) {
         const Settings defaults;
         s.key = defaults.key;

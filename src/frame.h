@@ -9,8 +9,10 @@ namespace ib {
 // Input for the current game-side sample only. No virtual keys reach the rig.
 struct InspectionInput {
     bool pressed=false, weaponLook=false, shove=false;
+    bool walking=false, crouched=false;
 };
 
+inline constexpr double adrenalineSpeed=260.;  // Stock adrenaline_run_speed, also the visual speed limit.
 inline constexpr float inspectScale=.7f;
 enum class Hazard { None, Fire, Bile };
 struct Effects {

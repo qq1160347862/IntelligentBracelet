@@ -18,7 +18,7 @@ inline TipInk tipInk(Tip type) {
 inline void drawNotifications(Canvas& c,const Frame& f,Plane p) {
     const auto& tips=f.tips;
     if(!f.settings.tips || (!tips.count && !tips.line)) return;
-    constexpr const Sprite* messages[]={&tipRescue,&tipTongue,&tipBile,&tipFire,&tipWitch,
+    constexpr const Sprite* messages[]={&tipRescue,&tipTongue,&tipBile,&tipFire,&tipWitch,&tipAcid,
         &tipAdrenaline,&tipPills,&tipKit,&tipExplosive,&tipIncendiary,&tipDefib,
         &tipKillSmoker,&tipKillBoomer,&tipKillHunter,&tipKillSpitter,
         &tipKillJockey,&tipKillCharger,&tipKillTank,&tipKillWitch,

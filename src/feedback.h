@@ -35,7 +35,6 @@ class Feedback {
     // Integrate fractional cycles. Changing speed cannot restart the timer,
     // move a tear backwards or fire again within the same frame.
     struct Glitch {
-        static constexpr double adrenalineSpeed=260.;  // adrenaline_run_speed
         static constexpr double slow=6.,fast=2.,shortest=.2,longest=.4;
         static_assert(longest<fast);
         double last=-1,period=slow,phase=0,start=0,duration=0;

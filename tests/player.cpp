@@ -36,6 +36,8 @@ struct Local {
     Timer bile, other;
     float velocity[3]{};
     Handle tongue = UINT32_MAX;
+    int flags = 1;
+    bool ducked = false, walking = false;
 };
 struct Survivor {
     int team = 2;
@@ -321,11 +323,55 @@ void TestEvents(List& list, Engine& engine) {
     sample();
     CHECK(batch.count == 1 && batch.items[0] == Tip::KillHunter);
     victim = {};
+    fixture::Event hurt("player_hurt", 16, 0, 0);
+    host.emit("entered_spit", 16);
+    hurt.damageType = 263168; // Spitter acid and DMG_DO_NOT_INTERRUPT.
+    host.listener->FireGameEvent(&hurt);
+    hurt.actor = 17;
+    hurt.damageType = 8;
+    host.listener->FireGameEvent(&hurt); // Fire is a separate condition.
+    hurt.damageType = 0;
+    hurt.weapon = "spitter_claw";
+    host.listener->FireGameEvent(&hurt);
+    sample();
+    CHECK(!batch.count && !batch.acidUntil);
+    host.emit("entered_spit");
+    sample();
+    CHECK(batch.count == 1 && batch.items[0] == Tip::Acid);
+    host.emit("round_start");
+    hurt.damageType = 263168;
+    hurt.weapon = "";
+    const double beforeSpit = ib::TipEvents::clock();
+    for (int i = 0; i < 40; ++i) host.listener->FireGameEvent(&hurt);
+    const double afterSpit = ib::TipEvents::clock();
+    host.emit("pills_used");
+    sample();
+    CHECK(batch.count == 2 && batch.items[0] == Tip::Acid && batch.items[1] == Tip::Pills);
+    CHECK(batch.acidUntil >= beforeSpit + 2. && batch.acidUntil <= afterSpit + 2.);
+    const double firstDeadline = batch.acidUntil;
+    host.emit("entered_spit");
+    host.listener->FireGameEvent(&hurt);
+    sample();
+    CHECK(!batch.count && batch.acidUntil >= firstDeadline);
+    events.sample(out, 2, ib::TipEvents::clock(), &list, &models);
+    CHECK(!batch.acidUntil);
+    host.emit("player_death");
+    sample();
+    CHECK(!batch.acidUntil);
+    hurt.damageType = 0;
+    hurt.weapon = "insect_swarm";
+    host.listener->FireGameEvent(&hurt);
+    sample(2.5);
+    CHECK(!batch.count && batch.acidUntil > 0.); // Nothing to replay after a long hidden pose.
+    host.emit("round_start");
+    host.listener->FireGameEvent(&hurt);
+    sample();
+    CHECK(batch.count == 1 && batch.items[0] == Tip::Acid);
     host.emit("witch_harasser_set", 17, 608);
     host.emit("player_now_it");
     host.emit("round_start");
     sample();
-    CHECK(!batch.count && !batch.witchActive && !batch.bileActive && !batch.bileUntil);
+    CHECK(!batch.count && !batch.witchActive && !batch.bileActive && !batch.bileUntil && !batch.acidUntil);
     host.emit("heal_success");
     events.stop();
     events.stop();
@@ -348,6 +394,59 @@ struct Variables final : CvarSystem {
         return std::strcmp(name, root.name) == 0 ? &child : nullptr;
     }
 };
+
+void TestViewSway() {
+    struct Sway final : CvarSystem {
+        ConVar enabled{}, interp{}, scale{};
+        bool onlySwitch = false;
+        int lookups = 0;
+        Sway() {
+            enabled.name = "l4n_vm_sway";
+            interp.name = "l4n_vm_sway_interp";
+            scale.name = "l4n_vm_sway_scale";
+        }
+        const ConVar* FindVar(const char* name) override {
+            ++lookups;
+            if (!std::strcmp(name, enabled.name)) return &enabled;
+            if (onlySwitch) return nullptr;
+            if (!std::strcmp(name, interp.name)) return &interp;
+            if (!std::strcmp(name, scale.name)) return &scale;
+            return nullptr;
+        }
+    } vars;
+    ib::ResetPlayerCache();
+    float seconds = 1, scale = 1;
+    auto read = [&](void* system) { ib::ReadViewSway(system, seconds, scale); };
+    read(nullptr);
+    CHECK(seconds == 0 && scale == 0);
+    Variables missing;
+    read(&missing);
+    CHECK(seconds == 0 && scale == 0);
+    read(&vars);
+    CHECK(seconds == 0 && scale == 0 && vars.lookups == 1);
+    vars.enabled.value = 1;
+    vars.interp.value = .2f;
+    vars.scale.value = 1.2f;
+    read(&vars);
+    CHECK(seconds == .2f && scale == 1.2f && vars.lookups == 3);
+    vars.interp.value = .05f;
+    vars.scale.value = 0;
+    read(&vars);
+    CHECK(seconds == .05f && scale == 0 && vars.lookups == 3);
+    vars.scale.value = std::numeric_limits<float>::quiet_NaN();
+    vars.interp.value = -1;
+    read(&vars);
+    CHECK(seconds == .10f && scale == 1.6f);
+    vars.enabled.value = 0;
+    read(&vars);
+    CHECK(seconds == 0 && scale == 0 && vars.lookups == 3);
+    ib::ResetPlayerCache();
+    vars.enabled.value = 1;
+    vars.onlySwitch = true;
+    read(&vars);
+    CHECK(seconds == .10f && scale == 1.6f && vars.lookups == 6);
+    ib::ResetPlayerCache();
+}
 
 void TestRoster(Network& survivor) {
     ib::ResetPlayerCache();
@@ -435,6 +534,7 @@ void TestRoster(Network& survivor) {
 } // namespace
 
 int main() {
+    TestViewSway();
     ArrayTable<64> weapons;
     ArrayTable<32> ammo;
     RecvProp timerProps[] = {
@@ -460,6 +560,9 @@ int main() {
         Prop("m_vecVelocity[0]", Float, offsetof(Local, velocity)),
         Prop("m_vecVelocity[1]", Float, offsetof(Local, velocity) + 4),
         Prop("m_tongueOwner", Integer, offsetof(Local, tongue)),
+        Prop("m_fFlags", Integer, offsetof(Local, flags)),
+        Prop("m_bDucked", Integer, offsetof(Local, ducked)),
+        Prop("m_bIsWalking", Integer, offsetof(Local, walking)),
     };
     auto localTable = Table(localProps);
     RecvProp playerProps[] = {
@@ -505,6 +608,17 @@ int main() {
     CHECK(out.kind == ib::Throwable::Pipe);
     CHECK(out.medical == ib::Medical::None && out.medicine == ib::Medicine::None);
     CHECK(!out.tongue && out.speed == 0);
+    CHECK(!out.airborne && !out.crouched && !out.walking);
+    local.walking = true;
+    CHECK(read() && !out.airborne && !out.crouched && out.walking);
+    local.walking = false;
+    local.flags = 3;
+    CHECK(read() && !out.airborne && out.crouched && !out.walking);
+    local.flags = 0;
+    local.ducked = true;
+    CHECK(read() && out.airborne && out.crouched);
+    local.flags = 1;
+    local.ducked = false;
     local.velocity[0] = -150; local.velocity[1] = 200; local.velocity[2] = 450;
     local.tongue = effect;
     Network smoker("CTerrorPlayer");
@@ -637,7 +751,11 @@ int main() {
     ammo.table.count = 33;
     list.gun = &rifle;
     local.active = primary;
+    localTable.count -= 3; // Missing stance properties on a legacy client.
+    local.flags = 2;
+    local.walking = true;
     CHECK(read() && out.clip == 21 && out.throwable == 0 && out.reserve == -1);
+    CHECK(!out.airborne && !out.crouched && !out.walking);
     ib::ResetPlayerCache();
     playerProps[0].type = Float;
     CHECK(!read());

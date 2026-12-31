@@ -29,25 +29,26 @@ float4 portraitCard(float4 color,float2 v,float4 shape,float pixel) {
     const float faceDiameter=32.5;
     // Keep the bilinear footprint inside this tile even at mip 2.
     // Neighbouring rows can change independently when the player scrolls.
-    float2 faceUV=tile+clamp(.5+v/faceDiameter,.016,.984)*float2(.125,.25);
+    float2 localUV=clamp(.5+v/faceDiameter,.016,.984)*float2(.125,.25);
+    float2 faceUV=tile+localUV;
     float level=clamp(log2(128.0*pixel/faceDiameter),0,2);
     float3 face=tex2Dlod(portraits,float4(faceUV,0,level)).rgb;
     float r=length(v);
-    float age=shape.w;
-    [branch] if(age>0) {
-        // Rescue cross and downward chevron blink independently of the HP.
-        float2 a=abs(v+float2(0,3.4));
-        float crossDist=max(min(a.x,a.y)-2.45,max(a.x,a.y)-7.35);
-        float downDist=max(abs(v.y-10.7+.53*abs(v.x))-1.8,abs(v.x)-7.4);
-        float mark=inside(min(crossDist,downDist),pixel);
-        face=lerp(face,float3(.43,.014,.032),.12+.7*age);
-        face=lerp(face,float3(1,.99,.97),mark*age);
+    float status=shape.w;
+    [branch] if(status!=0) {
+        // Immutable masks keep mod portraits independent of life-state changes.
+        bool dead=status<0;
+        float2 iconUV=localUV+float2(736./1024.,dead?.75:.5);
+        float mark=tex2Dlod(portraits,float4(iconUV,0,level)).a;
+        face=dead ? face*.24+float3(.03,.04,.052)
+                  : lerp(face,float3(.43,.014,.032),.12+.7*status);
+        face=lerp(face,dead?float3(.97,.98,1):float3(1,.99,.97),mark*abs(status));
     }
     float phase=frac(atan2(v.x, -v.y+1e-5)*.159154943+1);
     float hp=progressMask(phase,shape.y,pixel);
     float total=progressMask(phase,shape.y+shape.z,pixel);
     float3 track=float3(.20,.24,.28);
-    float3 temp=age>0?float3(1,.17,.18):float3(1,1,1);
+    float3 temp=status>0?float3(1,.17,.18):float3(1,1,1);
     float3 ring=track*(1-total)+color.rgb*hp+temp*max(0,total-hp);
     // Independent, antialiased circular cutouts. The space between the
     // portrait and the ring shows the actual moving panel beneath it.
