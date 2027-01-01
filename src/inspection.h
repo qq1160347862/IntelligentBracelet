@@ -52,9 +52,16 @@ struct Inspection {
             cachedSequence=sequence;
             cachedAction=weaponAction(hdr,sequence);
         }
-        action=cachedAction;
+        if(action!=Action::Interrupt && cachedAction!=Action::Other) action=cachedAction;
+        if(rig.offhand>=0 && action!=Action::Shove && !lockLeft && rig.offhandStowed(bones)) {
+            // Leave both pistols in their original pose during the handoff.
+            // The timeline uses the same quick return as a named pickup.
+            action=Action::Interrupt;
+            gun.count=0;
+            return;
+        }
         if(!active || rig.offhand<0 || !movingGun) return;
-        if(!lockLeft || !gun.count || gun.checksum!=checksum)
+        if(!lockLeft || gun.count!=rig.count || gun.checksum!=checksum)
             gun.remember(camera,rig,bones,checksum);
         std::memcpy(pose,bones,sizeof(Mat34)*rig.count);
         bool changed=false;
@@ -69,19 +76,24 @@ struct Inspection {
                bool shove,Mat34*& bones,Mat34* pose,bool& visible,ViewSway lag={}) {
         if(rig.separate) {
             begin(f,now,sample,inspecting,shove);
-            if(active && (!lockLeft || !arms.count || arms.checksum!=checksum))
+            if(active && (!lockLeft || arms.count!=rig.count || arms.checksum!=checksum))
                 arms.remember(f.view,rig,bones,checksum);
         } else clear();
         if(sample>0 && rig.separate) {
             std::memcpy(pose,bones,sizeof(Mat34)*rig.count);
-            if(lockLeft && rig.upper>=0)
-                arms.restore(f.view,rig,pose,checksum,rig.upper,lockWeight);
+            const Mat34* unblended=bones;
+            if(lockLeft && rig.upper>=0 &&
+               arms.restore(f.view,rig,pose,checksum,rig.upper,lockWeight))
+                unblended=arms.saved;
             if(f.player.dual && rig.hand>=0) before=pose[rig.hand];
             const auto target=sway.target(f,now,lag);
-            if(rig.inspect(target,pose,sample,f.player.dual)) {
+            if(rig.inspect(target,pose,sample,f.player.dual,unblended,f.settings.legacyBoneOffsets)) {
                 visible=f.wrist.locate(rig,pose,f.view);
                 if(f.player.dual) {after=pose[rig.hand]; movingGun=true;}
                 bones=pose;
+            } else if(lockLeft && lockWeight>=.001f) {
+                // Retry a bad first sample on the next draw.
+                arms.count=0;
             }
         }
     }

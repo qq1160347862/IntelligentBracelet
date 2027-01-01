@@ -161,7 +161,7 @@ try {
                 @($labUnits | ForEach-Object { "$dir\$_.obj" }) + $common + $layout + $libs)
         }
         Invoke-BuildStep python.exe @('-B','tools\update_package.py','pack','--dll',"$lab\next\$dllName",
-            '--version','1.5.1','--build','1501004','--out',"$lab\next.zip")
+            '--version','1.5.2','--build','1502003','--out',"$lab\next.zip")
         Invoke-BraceletTest update
     }
     if ($Test) {
@@ -191,7 +191,7 @@ try {
     # Publish only after all requested checks pass. A bad version resource
     # must never redirect a dev build into the maintenance / previous folder.
     $version = (Get-Item -LiteralPath $stagedDll).VersionInfo.ProductVersion
-    if ($version -cne '1.5.1') { throw "Unexpected build version: $version" }
+    if ($version -cne '1.5.2') { throw "Unexpected build version: $version" }
     if ($ReleasePackage) {
         $signedZip = 'build\release\IntelligentBracelet.zip'
         Invoke-BuildStep link.exe (@('/NOLOGO','/MACHINE:X86','/MANIFEST:EMBED',

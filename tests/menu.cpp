@@ -150,6 +150,35 @@ void TestClassicColors() {
     Require(SamePalette(GetSettings(), defaults), "discarded theme overrides use classic defaults");
 }
 
+void TestBoneOffsets() {
+    using namespace ib;
+    Sample ini;
+    SetSettingsPath(ini.path.c_str());
+    Require(!GetSettings().legacyBoneOffsets && ini.Read().find("legacyBoneOffsets=0\r\n") != std::string::npos,
+            "new installations use runtime bone offsets");
+    const std::string oldIni = "[Bracelet]\ncheckX=0.50\ninspectBob=0\n";
+    ini.Write(oldIni);
+    SetSettingsPath(ini.path.c_str());
+    auto position = Click(Click(Menu(false), "检视设置"), "检视位置");
+    Require(!GetSettings().legacyBoneOffsets && ini.Read() == oldIni, "upgrades keep existing INI untouched");
+    position = Click(position, "使用旧版骨距算法   关", true);
+    Require(position.find("使用旧版骨距算法   开") != position.npos && GetSettings().legacyBoneOffsets &&
+            ini.Read().find("legacyBoneOffsets=1\r\n") != std::string::npos, "legacy offsets enabled and saved");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().legacyBoneOffsets, "legacy offsets persisted");
+    auto root = Click(Click(Menu(false), "语言 / Language", true), "English", true);
+    position = Click(Click(root, "Inspection"), "Inspection Position");
+    position = Click(position, "Use legacy bone offsets   On", true);
+    SetSettingsPath(ini.path.c_str());
+    auto s = GetSettings();
+    Require(position.find("Use legacy bone offsets   Off") != position.npos && !s.legacyBoneOffsets &&
+            s.checkPos.x == .5f && !s.inspectBob && EnglishActive(), "switch back keeps inspection preferences");
+    position = Click(position, "Use legacy bone offsets   Off", true);
+    Click(position, "Reset this page", true);
+    SetSettingsPath(ini.path.c_str());
+    Require(!GetSettings().legacyBoneOffsets && !GetSettings().inspectBob, "position reset restores runtime offsets");
+}
+
 void TestInspectMotion() {
     using namespace ib;
     Sample ini;
@@ -727,6 +756,7 @@ int main() {
     try {
         Test();
         TestClassicColors();
+        TestBoneOffsets();
         TestInspectMotion();
         TestUpdates();
         TestLanguageAndTipDuration();

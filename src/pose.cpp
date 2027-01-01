@@ -114,7 +114,7 @@ ModelKind modelKind(const char* name,int limit) {
 }
 
 bool Rig::parse(const void* header,const char* drawPath) {
-    count=0; upper=fore=ulna=hand=offhand=-1; separate=false;
+    count=0; upper=fore=ulna=hand=offhand=mainhand=-1; separate=false;
     if (!header) return false;
     auto data=static_cast<const char*>(header);
     if(load<int>(data,0)!=0x54534449 || load<int>(data,4)<48 || load<int>(data,4)>49) return false;
@@ -136,7 +136,7 @@ bool Rig::parse(const void* header,const char* drawPath) {
         if(sequences<1 || sequences>3) return false;
     }
     int rightUpper=-1,rightFore=-1,rightHand=-1,rightUlna=-1;
-    bool camera=false;
+    bool camera=false,customGrip=false;
     for(int i=0;i<n;i++) {
         int b=base+i*stride, rel=load<int>(data,b),p=load<int>(data,b+4);
         if(p>=i || p< -1 || rel<0 || rel>=bytes-b) return false;
@@ -154,8 +154,9 @@ bool Rig::parse(const void* header,const char* drawPath) {
                !_stricmp(part,"L_Foot") || !_stricmp(part,"R_Foot")) return false;
         }
         auto& j=joint[i];
-        j={short(p),-1,load<Vec>(data,b+32)};
-        if (!j.offset.valid()) return false;
+        j={short(p),-1};
+        const Vec bind=load<Vec>(data,b+32);
+        if (!bind.valid()) return false;
         constexpr char prefix[]="ValveBiped.Bip01_L_";
         if (!_strnicmp(name,prefix,sizeof(prefix)-1)) {
             name+=sizeof(prefix)-1;
@@ -168,8 +169,11 @@ bool Rig::parse(const void* header,const char* drawPath) {
             // The Taran 2011 uses a separate animation rig. Its left gun,
             // slide, magazine and muzzle descend from tag_weapon_left, not
             // from the ValveBiped hand used to draw the survivor arms.
-            if(kind==ModelKind::Weapon && (!_stricmp(name,"tag_weapon_left") ||
-                (offhand<0 && !_stricmp(name,"ValveBiped.weapon_bone_l")))) offhand=i;
+            if(kind==ModelKind::Weapon) {
+                if(!_stricmp(name,"tag_weapon_left")) { offhand=i; customGrip=true; }
+                else if(offhand<0 && !_stricmp(name,"ValveBiped.weapon_bone_l")) offhand=i;
+                else if(!_stricmp(name,"ValveBiped.weapon_bone")) mainhand=short(i);
+            }
             if(infer) {
                 if(!_stricmp(name,"ValveBiped.Camera")) camera=true;
                 if(!_stricmp(name,"ValveBiped.Bip01_R_UpperArm")) rightUpper=i;
@@ -181,7 +185,11 @@ bool Rig::parse(const void* header,const char* drawPath) {
                 if(hand<0 && !_stricmp(name,"L Hand")) hand=i;
             }
         }
+        // Only these two MDL offsets are used by the 1.5.1 solver.
+        if(i==fore) bindFore=bind;
+        if(i==hand) bindHand=bind;
     }
+    if(customGrip) mainhand=-1;
     if(fore<0 && hand<0 && ulna<0 && offhand<0) return false;
     if(infer) {
         auto child=[&](int bone,int parent) {
@@ -225,6 +233,20 @@ bool HeldPose::restore(const View& camera,const Rig& rig,Mat34* bones,int model,
     return true;
 }
 
+bool Rig::offhandStowed(const Mat34* bones) const {
+    if(!bones || mainhand<0 || offhand<0 || hand<0 ||
+       mainhand>=count || offhand>=count || hand>=count) return false;
+    // Item reach can overlay idle without changing the sequence. The left
+    // pistol parks beside the right one while the palm moves away. A large
+    // custom grip offset alone is not evidence of this handoff.
+    const Vec left=bones[offhand].col(3);
+    const float pair=(left-bones[mainhand].col(3)).len2();
+    if(!(pair<3.5f*3.5f)) return false;
+    const float grip=(left-bones[hand].col(3)).len2();
+    return grip>std::max(pair,2.25f*2.25f) &&
+           sane(bones[offhand]) && sane(bones[mainhand]) && sane(bones[hand]);
+}
+
 bool Rig::moveOffhand(Mat34* bones,const Mat34& before,const Mat34& after) const {
     if(!bones || separate || offhand<0 || offhand>=count || count>maxBones ||
        !sane(before) || !sane(after) || !sane(bones[offhand])) return false;
@@ -243,13 +265,35 @@ bool Rig::moveOffhand(Mat34* bones,const Mat34& before,const Mat34& after) const
     return true;
 }
 
-bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip) const {
+bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip,
+                  const Mat34* unblended,bool legacyBoneOffsets) const {
     if(!separate || !bones || !(frame>0 && frame<38) || upper<0 || fore<0 || hand<0 ||
        upper>=count || fore>=count || hand>=count || count>maxBones ||
        joint[fore].parent!=upper || joint[hand].parent!=fore || !sane(bones[fore]) ||
        !sane(bones[upper]) || !sane(bones[hand])) return false;
     const float weight=ease((frame-1)/8)*ease((38-frame)/9);
     if(weight<.001f) return false;
+    // The weapon and arms have already been merged by the game. MDL bind
+    // offsets can be placeholders. Measure before the world-space hold blend
+    // so a rotating arm keeps its full length during both transitions.
+    const Mat34* src=unblended ? unblended : bones;
+    auto localOffset=[&](int p,int i,Vec& offset) {
+        Vec delta=src[i].col(3)-src[p].col(3);
+        float length2=delta.len2();
+        if(!(length2>.01f && length2<64*64)) return false;
+        offset=src[p].inverse(delta);
+        // Preserve the measured distance even on uniformly scaled rigs.
+        float local2=offset.len2();
+        if(!(local2>1e-8f)) return false;
+        if(std::abs(local2-length2)>.0001f*length2)
+            offset=offset*std::sqrt(length2/local2);
+        return true;
+    };
+    Vec foreOffset=bindFore,handOffset=bindHand;
+    if(!legacyBoneOffsets) {
+        if(src!=bones && (!sane(src[upper]) || !sane(src[fore]) || !sane(src[hand]))) return false;
+        if(!localOffset(upper,fore,foreOffset) || !localOffset(fore,hand,handOffset)) return false;
+    }
     int k=int(frame);
     float sign=bones[fore].col(0).cross(bones[fore].col(1)).dot(bones[fore].col(2))<0?-1.f:1.f;
     auto fromView=[&](Vec p){p.y*=sign; return view.rotate(p);};
@@ -297,8 +341,8 @@ bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip) cons
         }
         if(i==hand) {
             dst[i].set(3,mix(bones[i].col(3),view.eye+fromView(target),weight));
-            dst[fore].set(3,dst[i].col(3)-dst[fore].rotate(j.offset));
-            dst[upper].set(3,dst[fore].col(3)-dst[upper].rotate(joint[fore].offset));
+            dst[fore].set(3,dst[i].col(3)-dst[fore].rotate(handOffset));
+            dst[upper].set(3,dst[fore].col(3)-dst[upper].rotate(foreOffset));
         }
     }
     // Rebuild children in parent order, including the driven ulna. Never edit
@@ -306,7 +350,9 @@ bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip) cons
     for(int i=upper;i<count;i++) if(moved[i]) {
         if (i!=upper && i!=fore && i!=hand) {
             const auto& j=joint[i];
-            Vec offset=bones[j.parent].inverse(bones[i].col(3)-bones[j.parent].col(3));
+            Vec offset;
+            if(i!=ulna || legacyBoneOffsets || j.parent!=fore || !sane(src[i]) || !localOffset(fore,i,offset))
+                offset=bones[j.parent].inverse(bones[i].col(3)-bones[j.parent].col(3));
             dst[i].set(3,dst[j.parent].col(3)+dst[j.parent].rotate(offset));
         }
         if(!sane(dst[i])) return false;

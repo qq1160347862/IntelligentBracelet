@@ -38,12 +38,16 @@ enum class Action { Other, Interrupt, Shove };
 Action weaponAction(const void* header,int sequence);
 struct Rig {
     int count=0, upper=-1, fore=-1, ulna=-1, hand=-1, offhand=-1;
+    short mainhand=-1;
     bool separate=false;
     float sleeve=1.f;
-    struct Joint { short parent,track; Vec offset; } joint[maxBones];
+    Vec bindFore{},bindHand{};
+    struct Joint { short parent,track; } joint[maxBones];
     bool parse(const void* header,const char* drawPath=nullptr);
-    bool inspect(const View& view,Mat34* bones,float frame,bool keepGrip=false) const;
+    bool inspect(const View& view,Mat34* bones,float frame,bool keepGrip=false,
+                 const Mat34* unblended=nullptr,bool legacyBoneOffsets=false) const;
     bool moveOffhand(Mat34* bones,const Mat34& before,const Mat34& after) const;
+    bool offhandStowed(const Mat34* bones) const;
 };
 // A draw-only snapshot. Both models are reprojected into the current view,
 // so moving or turning never leaves a hand or a pistol behind.

@@ -62,6 +62,7 @@ struct Settings {
     bool compass = true;
     Offset checkPos;
     bool inspectBob = true;
+    bool legacyBoneOffsets = false;
     ViewLag viewLag = ViewLag::Sync;
     float viewLagTime = .10f; // Custom time in seconds, independent of L4N's live value.
     bool autoCheckUpdates = true;

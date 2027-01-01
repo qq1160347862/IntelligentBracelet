@@ -258,6 +258,103 @@ void customArms() {
     CHECK(rig.parse(&h,"MODELS\\WEAPONS\\ARMS\\V_ARMS_CUSTOM.MDL") && rig.separate);
 }
 
+// The engine's merged arm and its separate pistol model are drawn in two
+// passes. A replacement can have usable matrices but placeholder MDL offsets.
+void mergedArms(const Rig& pistols, const Bones& weapon) {
+    Header h;
+    for (auto& b : h.bones) b.offset = {1,1,4};
+    Rig arms;
+    CHECK(arms.parse(&h) && arms.separate);
+    const Bones rest = {at({3.6683f,4,-4}), at({14.5757f,4,-4}), weapon[pistols.hand],
+                        at({21.444f,4,-4}), at({25,6,-3}), weapon[0], weapon[3]};
+    animation(arms,rest,54);
+    auto relative = [](const Mat34& parent, const Mat34& child, int axis) {
+        return parent.inverse(child.col(axis) - (axis == 3 ? parent.col(3) : Vec{}));
+    };
+    for (bool dual : {false,true}) {
+        Frame f{};
+        f.view = camera();
+        f.player.dual = dual;
+        // Flip the menu preference during a single inspection. The cached
+        // rig, hand target and original animation must survive both changes.
+        CHECK(!f.settings.legacyBoneOffsets);
+        Inspection switching;
+        Bones first, raw = rest;
+        for (int pass = 0; pass < 3; ++pass) {
+            f.settings.legacyBoneOffsets = pass == 1;
+            Bones out = rest;
+            Mat34* data = raw.data();
+            bool visible = false;
+            switching.apply(f,arms,123,pass*.01,20,true,false,data,out.data(),visible);
+            CHECK(visible && data == out.data() && switching.movingGun == dual);
+            if (!pass) first = out;
+            for (int i : {arms.fore,arms.hand}) {
+                const int p = arms.joint[i].parent;
+                CHECK(close(relative(out[p],out[i],3), pass==1 ? h.bones[i].offset : relative(rest[p],rest[i],3)));
+            }
+            for (int i : {arms.hand,4,5,6})
+                CHECK(!std::memcmp(&first[i],&out[i],sizeof(Mat34)));
+            if (pass==2) CHECK(!std::memcmp(first.data(),out.data(),out.size()*sizeof(Mat34)));
+            CHECK(!std::memcmp(raw.data(),rest.data(),raw.size()*sizeof(Mat34)));
+        }
+        Inspection inspect;
+        int sequence = -1;
+        Action action = Action::Other;
+        double now = 0;
+        for (float step : {2.f,5.f,20.f,33.5f,38.f}) {
+            frame = step;
+            now += .05;
+            const bool active = step < 38, shove = step == 20;
+            Bones source = rest, output = rest, gun = weapon, moved = weapon;
+            if (shove || (!dual && (step == 5 || step == 33.5f))) {
+                // A 90-degree turn keeps the same local bone lengths, but
+                // interpolating the two endpoints in world space shortens them.
+                auto turn = [&](Mat34& m) {
+                    for (int j = 0; j < 4; ++j) {
+                        Vec pivot = j == 3 ? rest[arms.upper].col(3) : Vec{};
+                        Vec v = m.col(j) - pivot;
+                        m.set(j,pivot + Vec{-v.y,v.x,v.z});
+                    }
+                };
+                for (int i : {0,1,2,3,4}) turn(source[i]);
+                for (int i : {1,2,4,5,6}) turn(gun[i]);
+            }
+            const Bones input = source, gunInput = gun;
+            Mat34 *pose = source.data(), *pistol = gun.data();
+            bool visible = false;
+            inspect.apply(f,arms,123,now,step,active,shove,pose,output.data(),visible);
+            if (dual)
+                inspect.weaponPass(nullptr,pistols,456,sequence,action,now,pistol,moved.data());
+            CHECK(!std::memcmp(source.data(),input.data(),input.size()*sizeof(Mat34)));
+            CHECK(!std::memcmp(gun.data(),gunInput.data(),gun.size()*sizeof(Mat34)));
+            CHECK(inspect.movingGun == (dual && active));
+            CHECK(pistol == (dual && active ? moved.data() : gun.data()));
+            CHECK(pose == (active ? output.data() : source.data()));
+            if (!active) continue;
+            CHECK(visible);
+            for (int i : {arms.fore,arms.hand,arms.ulna}) {
+                const int p = arms.joint[i].parent;
+                CHECK(close(relative(pose[p],pose[i],3),relative(rest[p],rest[i],3)));
+            }
+            if (!dual && step == 5) {
+                // 1.5.1 used the blended ulna, even when a locked pose existed.
+                Bones held = source;
+                CHECK(inspect.arms.restore(f.view,arms,held.data(),123,arms.upper,inspect.lockWeight));
+                Vec expected = relative(held[arms.fore],held[arms.ulna],3);
+                CHECK(!close(expected,relative(rest[arms.fore],rest[arms.ulna],3)));
+                CHECK(arms.inspect(f.view,held.data(),step,false,inspect.arms.saved,true));
+                CHECK(close(relative(held[arms.fore],held[arms.ulna],3),expected));
+            }
+            if (!dual) continue;
+            for (int i : {2,4,5,6}) for (int j = 0; j < 4; ++j)
+                CHECK(close(relative(pose[arms.hand],pistol[i],j),
+                            relative(rest[arms.hand],weapon[i],j)));
+            CHECK(!std::memcmp(&pistol[3],&weapon[3],sizeof(Mat34)));
+        }
+    }
+    frame = 0;
+}
+
 void dualPistols() {
     Header h;
     strcpy_s(h.path, "v_models\\v_dual_pistolA.mdl");
@@ -281,6 +378,37 @@ void dualPistols() {
     const Mat34 after = {{{1,0,0,18},{0,0,-1,-2},{0,1,0,0}}};
     const Bones original = {at({25,-4,-4}), before, at({26,5,-3}), at({26,-5,-3}),
                             at({26,5,-5}), at({28,5,-2}), at({29,5,-2})};
+    mergedArms(rig,original);
+    // The pickup overlay keeps the idle sequence. The left weapon is
+    // already in the right hand, so moving it with the palm makes it float.
+    CHECK(rig.mainhand==3 && !rig.offhandStowed(original.data()));
+    Bones reaching=original;
+    reaching[2]=at({26,-5,-5.34f});
+    CHECK(rig.offhandStowed(reaching.data()));
+    Bones farGrip=reaching;
+    farGrip[3]=at({26,-15,-5.34f});
+    CHECK(!rig.offhandStowed(farGrip.data()));
+    Bones closeGrip=original;
+    closeGrip[3]=at({26,4,-3});
+    CHECK(!rig.offhandStowed(closeGrip.data()));
+    Frame f{};
+    f.player.dual=true;
+    f.view=::camera();
+    Inspection inspection;
+    int seq=0;
+    Action action=Action::Other;
+    for (int step=0;step<3;step++) {
+        bool active=step!=1;
+        inspection.begin(f,10+.01*step,active?20.f:0.f,active,false);
+        inspection.before=before; inspection.after=after;
+        inspection.movingGun=active;
+        Bones input=step==2 ? original : reaching, output(input.size());
+        Mat34* ptr=input.data();
+        inspection.weaponPass(nullptr,rig,h.checksum,seq,action,inspection.last,ptr,output.data());
+        CHECK(ptr==(step==2 ? output.data() : input.data()));
+        CHECK(inspection.interrupted(f.player,inspection.last,active,{true})==(step!=2));
+        if(step!=2) CHECK(!inspection.gun.count);
+    }
     HeldPose grip;
     View camera{};
     camera.forward={1,0,0}; camera.right={0,-1,0}; camera.up={0,0,1};
@@ -338,7 +466,7 @@ void dualPistols() {
     strcpy_s(h.names[3], "tag_weapon_right");
     strcpy_s(h.names[5], "j_gun1");
     strcpy_s(h.names[6], "j_slide1");
-    CHECK(rig.parse(&h) && rig.offhand==2);
+    CHECK(rig.parse(&h) && rig.offhand==2 && rig.mainhand<0);
     Bones custom=original;
     CHECK(rig.moveOffhand(custom.data(),before,after));
     for(int i=0;i<rig.count;++i) {
@@ -362,6 +490,12 @@ void synthetic() {
     const Bones bind = {at({4,4,-4}), at({15,4,-4}), at({25,4,-4}), at({20,2,-4}),
                         at({28,3,-5}), at({20,-4,-5}), at({24,-3,-5})};
     animation(rig, bind, 54);
+    // Ordinary-looking metadata can differ from the live proportions too.
+    // Preserve the whole local vector, including both transverse components.
+    Bones custom = bind;
+    custom[rig.upper] = at({3.25f,4.3f,-4.5f});
+    custom[rig.hand] = at({24.5f,4.4f,-4.2f});
+    animation(rig,custom,54);
     // The separate arm model must keep its existing finger curl around the left gun.
     Bones grip = bind;
     CHECK(rig.joint[4].track > 2 && rig.inspect(view,grip.data(),20,true));
@@ -398,6 +532,32 @@ void synthetic() {
     CHECK(!rig.inspect(view, b.data(), nanValue) && !rig.inspect(view, nullptr, 20));
     b[1].set(1, b[1].col(0));
     CHECK(!rig.inspect(view, b.data(), 20));
+
+    // A corrupt first frame must neither move a single bone nor poison
+    // the inspection lock for the remaining frames of this inspection.
+    for (auto d : {0.f,.001f,200.f,nanValue}) {
+        Frame f{};
+        f.view=view;
+        Inspection inspect;
+        Bones source=bind, output=bind;
+        source[rig.hand].set(3,source[rig.fore].col(3)+Vec{d,0,0});
+        Mat34* data=source.data();
+        bool visible=false;
+        inspect.apply(f,rig,42,0,20,true,false,data,output.data(),visible);
+        CHECK(data==source.data() && !inspect.arms.count);
+        source[rig.hand]=bind[rig.hand];
+        inspect.apply(f,rig,42,.01,20,true,false,data,output.data(),visible);
+        CHECK(visible && data==output.data() && inspect.arms.count==rig.count);
+        CHECK(!std::memcmp(source.data(),bind.data(),bind.size()*sizeof(Mat34)));
+    }
+    b=bind;
+    for (auto& bone:b) for(int c=0;c<4;++c) bone.set(c,bone.col(c)*1.25f);
+    const Bones scaled=b;
+    CHECK(rig.inspect(view,b.data(),20));
+    for(int i:{rig.fore,rig.hand,rig.ulna}) {
+        const int p=rig.joint[i].parent;
+        CHECK(close(b[p].inverse(b[i].col(3)-b[p].col(3)),scaled[i].col(3)-scaled[p].col(3)));
+    }
 
     b = bind;
     strcpy_s(h.path, "weapons/v_rifle.mdl");

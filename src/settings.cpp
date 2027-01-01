@@ -231,6 +231,7 @@ constexpr Field fields[] = {
     BIND(CheckPose, Shift, checkX, Caption("检视位置 X", "Inspect position X"), checkPos.x),
     BIND(CheckPose, Shift, checkY, Caption("检视位置 Y", "Inspect position Y"), checkPos.y),
     BIND(CheckPose, Shift, checkZ, Caption("检视位置 Z", "Inspect position Z"), checkPos.z),
+    BIND(CheckPose, Switch, legacyBoneOffsets, Caption("使用旧版骨距算法", "Use legacy bone offsets"), legacyBoneOffsets),
     BIND(InspectMotion, Switch, inspectBob, Caption("走动晃动", "Walk bob"), inspectBob),
     BIND(InspectMotion, LagMode, viewLag, Caption("随视角滞后时间", "View lag"), viewLag),
     BIND(InspectMotion, LagSeconds, viewLagTime, Caption("自定义滞后时间", "Custom lag"), viewLagTime),
