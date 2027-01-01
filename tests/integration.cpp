@@ -388,10 +388,26 @@ void armAt(float y) {
     submit(arm, 1, bones);
 }
 
+struct GameCvars final : CvarSystem {
+    ConVar language{};
+    GameCvars() { language.name="cl_language"; language.text="schinese"; }
+    const ConVar* FindVar(const char* name) override {
+        return !std::strcmp(name, language.name) ? &language : nullptr;
+    }
+} gameCvars;
+
 void exercise(IL4NPlugin& plugin, HMODULE host) {
     for (auto name : {"engine", "client", "vstdlib"})
         plugin.OnModuleLoaded(name, reinterpret_cast<std::uintptr_t>(host));
+    gameCvars.language.text="english";
+    check(!std::strcmp(plugin.RequestHudMenu(true),"IntelligentBracelet"),"first title follows game");
     plugin.OnGameLaunch();
+    const auto english=openMenu(plugin.RequestHudMenu(false),"Diagnostics & Reset");
+    const auto duration=openMenu(openMenu(english,"Version & Updates"),"Update tip duration");
+    check(duration.find("Update tip duration   30 s")!=duration.npos,
+          "first menu follows game");
+    gameCvars.language.text="tchinese";
+    check(!std::strcmp(plugin.RequestHudMenu(true),"智能手环 IntelligentBracelet"),"menu language refresh");
     plugin.OnD3DDeviceCreated(&device, false);
     check(device.get<decltype(&present)>(17)==present && device.get<decltype(&reset)>(16)==reset,
           "device callbacks must wait for the first model");
@@ -980,8 +996,9 @@ extern "C" __declspec(dllexport) void* __cdecl CreateInterface(const char* name,
     if (!std::strcmp(name, "VModelInfoClient004")) instance = &modelInfo;
     if (!std::strcmp(name, "VClientEntityList003")) instance = &entities;
     if (!std::strcmp(name, "VClient016")) instance = &client;
+    if (!std::strcmp(name, "VEngineCvar007")) instance = &gameCvars;
     if (status) *status = instance ? 0 : 1;
-    return instance; // VEngineCvar007 is optional.
+    return instance;
 }
 
 int main(int argc, char** argv) {

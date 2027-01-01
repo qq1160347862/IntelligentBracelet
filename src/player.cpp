@@ -1,5 +1,6 @@
 #include "player.h"
 #include "player_abi.h"
+#include "language.h"
 
 #include <algorithm>
 #include <cmath>
@@ -432,6 +433,25 @@ bool ReadPlayer(void* entityList, void* engineClient, void* cvarSystem,
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ResetPlayerCache();
         return false;
+    }
+}
+
+// Source's GetUILanguage reads cl_language. Read it through the same cvar
+// interface as view sway, without keeping a pointer to mutable engine text.
+void RefreshGameLanguage(void* cvarSystem) noexcept {
+    if (!cvarSystem) return;
+    __try {
+        auto* var = static_cast<player_abi::CvarSystem*>(cvarSystem)->FindVar("cl_language");
+        if (var && var->parent) var = var->parent;
+        if (!var || !var->name || std::strcmp(var->name, "cl_language")) return;
+        const char* s = var->text;
+        if (!s || !*s || strnlen(s, 64) == 64) return;
+        const bool zh = !_stricmp(s, "schinese") || !_stricmp(s, "tchinese") ||
+                        !_stricmp(s, "chinese") ||
+                        (!_strnicmp(s, "zh", 2) && (!s[2] || s[2] == '-' || s[2] == '_'));
+        SetGameLanguage(zh ? Language::Chinese : Language::English);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // Keep the last valid reading during engine startup and shutdown.
     }
 }
 

@@ -4,47 +4,49 @@ import os
 from PIL import Image, ImageDraw, ImageFont
 
 
+# One pair per Tip in src/tip_types.h. The HUD checks order, width and
+# the maximum number of glyphs per animated card at compile time.
 messages = (
-    ('Rescue', '生命垂危，需要救援'),
-    ('Tongue', '被舌头缠住了'),
-    ('Bile', '被胆汁溅中了'),
-    ('Witch', '你惊动了witch'),
-    ('Fire', '身上着火了'),
-    ('Acid', '踩到酸液了'),
-    ('Adrenaline', '已注射肾上腺素'),
-    ('Pills', '已服用止痛药'),
-    ('Kit', '已使用医疗包'),
-    ('Explosive', '已部署高爆弹药包'),
-    ('Incendiary', '已部署燃烧弹药包'),
-    ('Defib', '已用电击器救活队友'),
-    ('KillSmoker', '你击杀了smoker'),
-    ('KillBoomer', '你击杀了boomer'),
-    ('KillHunter', '你击杀了hunter'),
-    ('KillSpitter', '你击杀了spitter'),
-    ('KillJockey', '你击杀了jockey'),
-    ('KillCharger', '你击杀了charger'),
-    ('KillTank', '你击杀了tank'),
-    ('KillWitch', '你击杀了witch'),
-    ('StayClose', '和队友一起行动'),
-    ('Light', '靠近witch时关掉手电'),
-    ('Shove', '推开感染者再换弹'),
-    ('Crouch', '蹲下射击更精准'),
-    ('BileJar', '胆汁罐能引开感染者'),
-    ('Alarm', '别射击装有警报的车'),
-    ('UpdateFound', '手环有新版本'),
-    ('Restart', '重启游戏生效'),
-    ('UpdateError', '手环更新异常'),
+    ('Rescue', '生命垂危，需要救援', 'Need help now'),
+    ('Tongue', '被舌头缠住了', 'Caught by a Smoker'),
+    ('Bile', '被胆汁溅中了', 'Covered in bile'),
+    ('Fire', '身上着火了', 'You are on fire'),
+    ('Witch', '你惊动了witch', 'Witch startled'),
+    ('Acid', '踩到酸液了', 'Get out of the acid'),
+    ('Adrenaline', '已注射肾上腺素', 'Adrenaline used'),
+    ('Pills', '已服用止痛药', 'Pills taken'),
+    ('Kit', '已使用医疗包', 'First aid applied'),
+    ('Explosive', '已部署高爆弹药包', 'Explosive ammo set'),
+    ('Incendiary', '已部署燃烧弹药包', 'Incendiaries set'),
+    ('Defib', '已用电击器救活队友', 'Teammate revived'),
+    ('KillSmoker', '你击杀了smoker', 'Killed a Smoker'),
+    ('KillBoomer', '你击杀了boomer', 'Killed a Boomer'),
+    ('KillHunter', '你击杀了hunter', 'Killed a Hunter'),
+    ('KillSpitter', '你击杀了spitter', 'Killed a Spitter'),
+    ('KillJockey', '你击杀了jockey', 'Killed a Jockey'),
+    ('KillCharger', '你击杀了charger', 'Killed a Charger'),
+    ('KillTank', '你击杀了tank', 'Killed a Tank'),
+    ('KillWitch', '你击杀了witch', 'Killed a Witch'),
+    ('StayClose', '和队友一起行动', 'Stay with your team'),
+    ('Light', '靠近witch时关掉手电', 'Witch - lights off'),
+    ('Shove', '推开感染者再换弹', 'Shove then reload'),
+    ('Crouch', '蹲下射击更精准', 'Crouch to aim'),
+    ('BileJar', '胆汁罐能引开感染者', 'Bile lures hordes'),
+    ('Alarm', '别射击装有警报的车', 'Avoid car alarms'),
+    ('UpdateFound', '手环有新版本', 'Update available'),
+    ('Restart', '重启游戏生效', 'Restart to apply'),
+    ('UpdateError', '手环更新异常', 'Update failed'),
 )
 
 
 def sprites(typeface):
-    # Fixed, rasterised phrases only. No run-time font loading or layout.
+    # Preserve the original Chinese masks. English reuses Bender glyphs.
     root = Path(os.environ['WINDIR']) / 'Fonts'
     face = next(root / name for name in ('msyhbd.ttc', 'msyh.ttc', 'simhei.ttf')
                 if (root / name).is_file())
     font = ImageFont.truetype(str(face), 144)
     sources = []
-    for name, text in messages:
+    for name, text, _ in messages:
         # Fit proportional names and leave room for descenders in "jockey",
         # "charger" and "spitter" without moving the original CJK phrases.
         width, origin = len(text)*18, (0, 86)

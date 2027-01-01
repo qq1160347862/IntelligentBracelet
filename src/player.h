@@ -60,6 +60,7 @@ struct Player {
 bool ReadPlayer(void* entityList, void* engineClient, void* cvarSystem,
                 int localIndex, Player& out) noexcept;
 void ReadViewSway(void* cvarSystem, float& seconds, float& scale) noexcept;
+void RefreshGameLanguage(void* cvarSystem) noexcept;
 // Request only for the team page. now is a monotonic clock in seconds.
 void ReadRoster(void* entityList, void* engineClient, void* cvarSystem,
                 int localIndex, double now, Roster& out) noexcept;

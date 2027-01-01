@@ -321,17 +321,49 @@ void backlog() {
 }
 
 void updateNotices() {
+    CHECK(Settings{}.updateTipSeconds==30);
     for(Tip tip:{Tip::UpdateFound,Tip::Restart,Tip::UpdateError}) {
+      for(int seconds:{5,30,120}) {
         Test t;
         t.f.settings.infoTips=false;
+        t.f.settings.updateTipSeconds=seconds;
         t.f.updateNotice=tip;
         t.step();
         t.f.updateNotice=Tip::Count;
-        t.step(15);
-        CHECK(t.f.tips.count==1 && t.card().type==tip);
-        t.step(240);
+        t.step(seconds*60-16);
+        CHECK(t.f.tips.count==1 && t.card().type==tip && t.card().opacity==1);
+        t.step(10);
+        CHECK(t.card().opacity>0 && t.card().opacity<1);
+        t.step(7);
         CHECK(t.f.tips.count==0);
+      }
     }
+    Test t;
+    t.f.updateNotice=Tip::UpdateFound;
+    t.step();
+    t.f.updateNotice=Tip::Count;
+    t.step(240);
+    t.f.updateNotice=Tip::Restart;
+    t.step();
+    t.f.updateNotice=Tip::Count;
+    t.event(Tip::KillTank);
+    t.step(30);
+    CHECK(t.f.tips.count==2 && t.card().type==Tip::Restart && t.card(1).type==Tip::KillTank);
+    t.f.settings.updateTipSeconds=5;
+    t.step(220);
+    CHECK(t.f.tips.count==1 && t.card().type==Tip::Restart);
+    t.step(51);
+    CHECK(!t.f.tips.count);
+    // A later notice replaces even an update that is still waiting to enter.
+    Test q;
+    q.event(Tip::Kit);
+    q.f.updateNotice=Tip::UpdateFound;
+    q.step();
+    q.f.updateNotice=Tip::UpdateError;
+    q.step();
+    q.f.updateNotice=Tip::Count;
+    q.step(40);
+    CHECK(q.f.tips.count==2 && q.card(1).type==Tip::UpdateError);
 }
 
 void quiet() {

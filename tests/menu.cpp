@@ -220,7 +220,7 @@ void TestUpdates() {
     SetUpdateProvider([](UpdateAction action, std::uint64_t generation) {
         if (action == UpdateAction::Check) {
             ++checks;
-            state = {"新版本", "1.5.1", true, true, 0x100000017ULL};
+            state = {"新版本", "1.5.2", true, true, 0x100000017ULL};
         } else if (action == UpdateAction::Install || action == UpdateAction::Rollback) {
             if (action == UpdateAction::Install) ++installs;
             else ++rollbacks;
@@ -232,11 +232,11 @@ void TestUpdates() {
     page = Click(system, "版本与更新");
     Require(checks == 0 && page.find("等待检查") != page.npos, "view queries cached state only");
     page = Click(page, "检查更新", true);
-    Require(checks == 1 && page.find("可用版本   1.5.1") != page.npos &&
+    Require(checks == 1 && page.find("可用版本   1.5.2") != page.npos &&
             page.find("安装更新") != page.npos && page.find("回滚上一版") != page.npos,
             "manual check works while automatic checks are off");
     auto prompt = Click(page, "安装更新", true);
-    Require(!installs && prompt.find("确认安装 1.5.1") != prompt.npos &&
+    Require(!installs && prompt.find("确认安装 1.5.2") != prompt.npos &&
             prompt.find("手动重启游戏") != prompt.npos, "explicit install confirmation");
     Click(prompt, "取消", true);
     Click(prompt, "确认安装", true);
@@ -269,7 +269,7 @@ void TestUpdates() {
             "confirmed rollback does not change preferences");
 
     state.status = "失败\n\"{}\\";
-    state.available = "1.5.1\r\"{}";
+    state.available = "1.5.2\r\"{}";
     page = Click(system, "版本与更新");
     Require(page.find("{}") == page.npos && page.find("失败\n") == page.npos &&
             page.find('\r') == page.npos, "update labels cannot create extra menu rows");
@@ -281,6 +281,116 @@ void TestUpdates() {
     Click(Click(system, "恢复全部"), "确认恢复", true);
     SetSettingsPath(ini.path.c_str());
     Require(GetSettings().autoCheckUpdates, "reset restores automatic check preference");
+}
+
+void TestLanguageAndTipDuration() {
+    using namespace ib;
+    Sample ini;
+    SetGameLanguage(Language::English);
+    SetSettingsPath(ini.path.c_str());
+    auto saved = ini.Read();
+    Require(EnglishActive() && GetSettings().language == Language::Auto && GetSettings().updateTipSeconds == 30 &&
+            saved.find("language=0\r\n") != saved.npos && saved.find("updateTipSeconds=30\r\n") != saved.npos &&
+            std::string(Menu(true)) == "IntelligentBracelet", "first launch follows the game, saving only Auto");
+    auto languages = Click(Menu(false), "Language / 语言", true);
+    Require(languages.find("Match game   [*]") != languages.npos, "active language preference");
+    Require(Click(languages, "Cancel", true) == Menu(false) && ini.Read() == saved, "cancel restores root in place");
+    SetGameLanguage(Language::Chinese);
+    languages = Click(Menu(false), "语言 / Language", true);
+    Require(!EnglishActive() && languages.find("跟随游戏   [*]") != languages.npos &&
+            ini.Read() == saved, "Auto follows language changes without rewriting the INI");
+
+    const std::string legacy = "[Bracelet]\nteam_bind=81\nautoCheckUpdates=0\n";
+    ini.Write(legacy);
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().language == Language::Auto && GetSettings().updateTipSeconds == 30 &&
+            ini.Read() == legacy, "new defaults leave older settings intact");
+    auto switched = Click(languages, "English", true);
+    Require(switched == Menu(false), "no cached parent in the previous language");
+    languages = Click(switched, "Language / 语言", true);
+    Require(EnglishActive() && languages.find("English   [*]") != languages.npos &&
+            languages.find("Match game") != languages.npos, "immediate English switch");
+    SetSettingsPath(ini.path.c_str());
+    std::string root = Menu(false);
+    CheckRows(root);
+    Require(GetSettings().language == Language::English && EnglishActive() &&
+            root.find("Enable bracelet   On") != root.npos, "manual English persists over a Chinese game");
+    auto rendering = Click(root, "Rendering & Layers");
+    auto scans = Click(Click(rendering, "Holographic Effects"), "Scan Settings");
+    auto intensity = Click(scans, "Scanline strength");
+    Require(intensity.find("Scanline strength   10x") != intensity.npos &&
+            rendering.find("Renderer   Quality") != rendering.npos, "English renderer and numeric units");
+    auto motion = Click(Click(root, "Inspection"), "Inspection Motion");
+    motion = Click(motion, "View lag   Sync with L4N", true);
+    Click(motion, "Custom lag   0.10 s");
+    auto bind = Click(Click(root, "Key Bindings"), "Inspect Key   MOUSE5");
+    auto prompt = Click(bind, "Bind new key", true);
+    Require(prompt.find("Press a key") != prompt.npos && RecordMenuKey(VK_SPACE), "English key recording");
+    bind = Click(prompt, "Save key", true);
+    Require(bind.find("Inspect Key   Space") != bind.npos, "English key name");
+
+    auto system = Click(root, "Diagnostics & Reset");
+    auto updates = Click(system, "Version & Updates");
+    Require(updates.find("Updater not ready") != updates.npos &&
+            updates.find("Check on startup   Off") != updates.npos, "English update state and toggle");
+    Require(updates.find("Update tip duration   ") == updates.npos, "no stale seconds on cached parent");
+    auto edit = Click(updates, "Update tip duration");
+    Require(edit.find("Update tip duration   30 s") != edit.npos, "initial duration");
+    edit = Click(edit, "+ 5 s", true);
+    edit = Click(edit, "- 1 s", true);
+    Require(Click(updates, "Update tip duration").find("Update tip duration   34 s") != edit.npos,
+            "reopen editor from cached parent");
+    SetSettingsPath(ini.path.c_str());
+    saved = ini.Read();
+    Require(GetSettings().updateTipSeconds == 34 && saved.find("updateTipSeconds=34\r\n") != saved.npos &&
+            saved.find("language=2\r\n") != saved.npos && !GetSettings().autoCheckUpdates &&
+            GetSettings().teamKey == 'Q', "duration and manual language persist alongside legacy preferences");
+    for (int i = 0; i < 4; ++i) edit = Click(edit, "+ 30 s", true);
+    Require(GetSettings().updateTipSeconds == 120, "duration upper limit");
+    for (int i = 0; i < 5; ++i) edit = Click(edit, "- 30 s", true);
+    Require(GetSettings().updateTipSeconds == 5, "duration lower limit");
+    Click(edit, "Reset to default", true);
+    Require(GetSettings().updateTipSeconds == 30 && !GetSettings().autoCheckUpdates, "independent duration reset");
+    SetUpdateProvider([](UpdateAction, std::uint64_t) {
+        return UpdateMenuState{"New version", "2.0.0", true, true, 5};
+    });
+    updates = Click(system, "Version & Updates");
+    prompt = Click(updates, "Install update   2.0.0", true);
+    Require(prompt.find("Confirm install 2.0.0") != prompt.npos && prompt.find("restart game") != prompt.npos,
+            "English install and restart confirmation");
+    updates = Click(prompt, "Cancel", true);
+    prompt = Click(updates, "Roll back", true);
+    Require(prompt.find("Confirm rollback") != prompt.npos, "English rollback confirmation");
+    SetUpdateProvider(nullptr);
+
+    SetGameLanguage(Language::English);
+    switched = Click(Click(root, "Language / 语言", true), "中文", true);
+    Require(switched == Menu(false), "replace English root with Chinese");
+    languages = Click(switched, "语言 / Language", true);
+    SetSettingsPath(ini.path.c_str());
+    Require(!EnglishActive() && GetSettings().language == Language::Chinese &&
+            languages.find("中文   [*]") != languages.npos, "manual Chinese persists over an English game");
+    updates = Click(Click(Menu(false), "诊断与重置"), "版本与更新");
+    edit = Click(updates, "更新提示时长");
+    Require(edit.find("更新提示时长   30 秒") != edit.npos, "localized duration");
+    Click(edit, "+ 1 秒", true);
+    Click(languages, "跟随游戏", true);
+    Require(EnglishActive() && GetSettings().language == Language::Auto &&
+            GetSettings().updateTipSeconds == 31, "return to game language with duration intact");
+    ini.Write("language=9\nupdateTipSeconds=500\n");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().language == Language::Auto && GetSettings().updateTipSeconds == 120,
+            "ignore unknown language and clamp duration");
+    ini.Write("language=1.5\nupdateTipSeconds=-1\n");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().language == Language::Auto && GetSettings().updateTipSeconds == 5,
+            "ignore fractional language and clamp duration");
+    SetGameLanguage(Language::Chinese);
+    ini.Write("language=2\nupdateTipSeconds=55\n");
+    SetSettingsPath(ini.path.c_str());
+    Click(Click(system, "Reset All Settings"), "Confirm reset", true);
+    Require(!EnglishActive() && GetSettings().language == Language::Auto && GetSettings().updateTipSeconds == 30,
+            "reset restores language and duration together");
 }
 
 void Test() {
@@ -299,8 +409,8 @@ void Test() {
     auto editKeys = Click(root, "编辑按钮");
     auto inspect = Click(root, "检视设置");
     Require(root.find("检视设置") < root.find("编辑按钮") &&
-            root.find("编辑按钮") < root.find("动态提示") &&
-            root.find("动态提示") < root.find("诊断与重置"), "group controls together before diagnostics");
+            root.find("编辑按钮") < root.find("语言 / Language") &&
+            root.find("语言 / Language") < root.find("诊断与重置"), "group controls together before diagnostics");
     for (const auto* label : {"检视按键", "队友界面切换键"}) {
         Require(inspect.find(label) == inspect.npos && editKeys.find(label) != editKeys.npos &&
                 editKeys.find(label) == editKeys.rfind(label), "each binding appears only once in Edit Buttons");
@@ -349,7 +459,7 @@ void Test() {
     auto off = Click(root, "启用手环", true);
     Require(!GetSettings().enabled, "switch off");
     Click(off, "启用手环", true);
-    auto tipOptions = Click(root, "动态提示");
+    auto tipOptions = Click(Click(root, "外观与颜色"), "动态提示");
     Require(GetSettings().tips && GetSettings().infoTips, "tip defaults");
     auto eventsOnly = Click(tipOptions, "空闲小贴士   开", true);
     Require(GetSettings().tips && !GetSettings().infoTips, "disable idle hints independently");
@@ -619,7 +729,8 @@ int main() {
         TestClassicColors();
         TestInspectMotion();
         TestUpdates();
-        std::puts("PASS: L4N menus, settings, diagnostics and update confirmations");
+        TestLanguageAndTipDuration();
+        std::puts("PASS: bilingual L4N menus, settings, diagnostics, duration and update confirmations");
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

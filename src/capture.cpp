@@ -19,6 +19,7 @@ void FrameBuilder::resetLevel() {
     inspection.clear();
     for(auto& entry:models) entry.key=nullptr;
     lastArms=-1;
+    nextLanguageRead=0;
     ResetPlayerCache();
     portraits::Clear();
 }
@@ -72,6 +73,10 @@ FrameBuilder::Result FrameBuilder::capture(const host::Interfaces& game,FrameQue
     if(!visible && !(rig.separate && inspection.active && inspection.arms.count==rig.count &&
                       inspection.arms.checksum==checksum && now-inspection.last<.3)) return Result::Ignored;
     if(rig.separate) lastArms=now;
+    if(f.settings.language==Language::Auto && now>=nextLanguageRead) {
+        RefreshGameLanguage(game.cvars);
+        nextLanguageRead=now+2;
+    }
     const int local=host::call<int>(game.api,12);
     if(!ReadPlayer(game.entities,game.api,game.cvars,local,f.player)) {
         tipEvents.stop();

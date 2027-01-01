@@ -15,7 +15,7 @@ class FrameBuilder {
         Action action=Action::Other;
         Rig rig;
     } models[128]{};
-    double lastArms=-1;
+    double lastArms=-1, nextLanguageRead=0;
     Frame scratch{};
     Motion motion;
     Inspection inspection;

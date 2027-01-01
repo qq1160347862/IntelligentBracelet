@@ -624,6 +624,12 @@ void SampleTips(Device& device,Fixture& arm,const float* display,bool inspect,bo
             const bool changed=pixels!=draw(false);
             f.settings.tips=true;
             Require(changed==bool(f.tips.count || f.tips.line),"unexpected tip coverage");
+            if(i==169) {
+                f.settings.language=ib::Language::English;
+                const auto translated=draw(false);
+                Require(translated!=pixels && translated==draw(true),"English tip animation and masks");
+                f.settings.language=ib::Language::Auto;
+            }
             if(i==226 || i==169)
                 Save(std::string("build/preview/tips-")+(fallback?"compat":inspect?"inspect":"held")+
                      std::to_string(i)+".bmp",pixels);
@@ -827,6 +833,20 @@ void SampleRoster(Device& device,Fixture& arm,const float* display,bool fallback
         const auto names=draw();
         Require(names!=tips && names==draw(true),"special infected names with output targets");
         Save(dir+"-names"+std::to_string(group)+".bmp",names);
+    }
+    // Switch an already visible stack in place. Exercise every translated
+    // caption, including the three long-lived update notices, on both paths.
+    for(unsigned first=0;first<unsigned(Tip::Count);first+=5) {
+        for(unsigned i=0;i<5;++i) f.tips.cards[i].type=Tip((first+i)%unsigned(Tip::Count));
+        const auto chinese=draw();
+        SetGameLanguage(Language::English);
+        const auto english=draw();
+        Require(english!=chinese && english==draw(true),"English roster notifications and masks");
+        Save(dir+"-en"+std::to_string(first)+".bmp",english);
+        f.settings.language=Language::Chinese;
+        Require(draw()==chinese,"explicit Chinese over English game");
+        SetGameLanguage(Language::Chinese);
+        f.settings.language=Language::Auto;
     }
     f.tips={};
     ib::ResetGraphics();

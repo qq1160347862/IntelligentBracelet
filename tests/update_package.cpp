@@ -55,7 +55,7 @@ int wmain(int argc,wchar_t** argv) {
     check(TrustedKey(),"missing package-test key");
     Package package;
     check(ReadPackage(L"build\\update-tests\\good.zip",package)==Result::Ok,"valid fixture");
-    check(package.version=="1.5.0" && package.build==1500003,"identity");
+    check(package.version=="1.5.1" && package.build==1501003,"identity");
     check(FileHash(dll,hash) && hash==package.digest,"installed file hash");
     check(BytesHash(package.dll.data(),package.dll.size(),hash) && hash==package.digest,"payload hash");
     HANDLE file=CreateFileW(dll,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);

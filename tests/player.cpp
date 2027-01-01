@@ -1,4 +1,5 @@
 #include "../src/player.h"
+#include "../src/language.h"
 #include "../src/player_abi.h"
 #include "event_host.h"
 
@@ -395,6 +396,30 @@ struct Variables final : CvarSystem {
     }
 };
 
+void TestLanguage() {
+    Variables vars;
+    vars.root.name="cl_language";
+    auto read=[&](const char* name) {
+        vars.root.text=name;
+        ib::RefreshGameLanguage(&vars);
+        return ib::EnglishActive();
+    };
+    CHECK(!read(nullptr));
+    CHECK(read("english"));
+    ib::RefreshGameLanguage(nullptr);
+    CHECK(read("") && read(nullptr));
+    for(auto s:{"schinese","TChinese","chinese","zh","zh-CN","zh_Hant","ZH-TW"}) {
+        CHECK(read("french") && !read(s));
+    }
+    ib::SetPreferredLanguage(ib::Language::English);
+    CHECK(read("schinese"));
+    ib::SetPreferredLanguage(ib::Language::Chinese);
+    CHECK(!read("english"));
+    ib::SetPreferredLanguage(ib::Language::Auto);
+    CHECK(ib::EnglishActive());
+    CHECK(!read("schinese"));
+}
+
 void TestViewSway() {
     struct Sway final : CvarSystem {
         ConVar enabled{}, interp{}, scale{};
@@ -534,6 +559,7 @@ void TestRoster(Network& survivor) {
 } // namespace
 
 int main() {
+    TestLanguage();
     TestViewSway();
     ArrayTable<64> weapons;
     ArrayTable<32> ammo;

@@ -1,5 +1,6 @@
 """Prepare the bracelet art, type and motion for Win32 RC."""
 from pathlib import Path
+from string import ascii_lowercase
 import os
 from PIL import Image, ImageFont, ImageDraw, ImageChops
 import animation
@@ -23,40 +24,53 @@ quality = sdf.Atlas()
 sprites = ['// Legacy UV, 64 px/em size and baseline metrics, then quality SDF UV.']
 x, y, height = 8, 8, 0
 occupied = []
+quality_occupied = []
 
 
-def add(name, mask, left=0, top=0, advance=0, *, detail=None, fill_gaps=False):
+def gap(boxes, size, w, h, pad=8):
+    # Reuse shelf space without moving the original sprites or changing GPU
+    # allocations. Leave a gutter for legacy mips or the full SDF stencil.
+    for row in sorted({pad, *(b+2*pad for _,_,_,b in boxes)}):
+        if row+h > size-pad:
+            break
+        col = pad
+        for l,t,r,b in sorted(boxes):
+            if row+h+2*pad <= t or b+2*pad <= row:
+                continue
+            if col+w+2*pad <= l:
+                break
+            col = max(col,r+2*pad)
+        if col+w <= size-pad:
+            return col,row
+    raise ValueError(f'No room for {w}x{h} sprite in {size}px atlas')
+
+
+def add(name, mask, left=0, top=0, advance=0, *, detail=None, fill_gaps=False, metric_scale=1):
     global x, y, height
     w, h = mask.size
     if fill_gaps:
-        # Use empty shelf space without moving the old sprites or increasing
-        # GPU allocations. Include gutters for the smallest legacy mip level.
-        def positions():
-            for row in sorted({8, *(b+16 for _,_,_,b in occupied)}):
-                if row+h > 1016:
-                    break
-                col = 8
-                for l,t,r,b in sorted(occupied):
-                    if row+h+16 <= t or b+16 <= row:
-                        continue
-                    if col+w+16 <= l:
-                        break
-                    col = max(col,r+16)
-                if col+w <= 1016:
-                    yield col,row
-        x,y = next(positions())
+        x,y = gap(occupied, atlas.width, w, h)
     elif x + w > 1016:
         x, y, height = 8, y + height + 16, 0
     assert y + h <= 1016
     occupied.append((x,y,x+w,y+h))
     atlas.paste(mask, (x,y))
-    values = (x/1024, y/1024, (x+w)/1024, (y+h)/1024, w, h, left, top, advance)
+    values = (x/1024, y/1024, (x+w)/1024, (y+h)/1024,
+              w*metric_scale, h*metric_scale, left, top, advance)
     if detail is None:
         # The shader draws rectangular fills and circular bands analytically.
         assert name in ('solid', 'band')
         values += (0, 0, 0, 0)
     else:
-        values += quality.add(detail)
+        if metric_scale == 1:
+            uv = quality.add(detail)
+        else:
+            # Small caption glyphs go last, below the finished skyline.
+            u,v = gap(quality_occupied, sdf.SIZE, *detail.size, sdf.PADDING)
+            quality.sheet.paste(detail, (u,v))
+            uv = (u/sdf.SIZE, v/sdf.SIZE, (u+detail.width)/sdf.SIZE, (v+detail.height)/sdf.SIZE)
+        quality_occupied.append(tuple(round(p*sdf.SIZE) for p in uv))
+        values += uv
     sprites.append('static constexpr Sprite '+name+' = {' +
                    ','.join(f'{i:.8f}f' for i in values)+'};')
     height = max(height,h)
@@ -185,9 +199,31 @@ for i,c in enumerate(chars):
 for name, mask, detail in tip_art.sprites(typeface):
     add(name, mask, detail=detail, fill_gaps=True)
 
+# Only the small English captions need lowercase. Keep 64 px/em metrics
+# identical to the uppercase set while storing just one small glyph per letter.
+lower = []
+for c in ascii_lowercase:
+    l,t,r,b = font.getbbox(c,anchor='ls')
+    w,h = (r-l+9)//4, (b-t+9)//4
+    mask = Image.new('L',(12*w,12*h))
+    ImageDraw.Draw(mask).text((3*(3-l),3*(3-t)),c,font=detail_font,fill=255,anchor='ls',stroke_width=3)
+    lower.append((h,w,c,l,t,mask))
+for h,w,c,l,t,mask in sorted(lower, reverse=True):
+    add('tipLower'+c,mask.resize((w,h),Image.Resampling.LANCZOS),(l-3)/2,(t-3)/2,font.getlength(c)/2,
+        detail=mask.resize((2*w,2*h),Image.Resampling.LANCZOS), fill_gaps=True, metric_scale=2)
+
 sprites += ['static constexpr char charset[] = "'+chars+'";',
             'static constexpr Sprite glyphs[] = {' +
-            ','.join('glyph'+str(i) for i in range(len(chars))) + '};']
+            ','.join('glyph'+str(i) for i in range(len(chars))) + '};',
+            'static constexpr Sprite tipLower[] = {' + ','.join('tipLower'+c for c in ascii_lowercase) + '};',
+            f'static constexpr float tipSpace = {font.getlength(" ")/2:.8f}f;',
+            'struct TipMessage { Tip type; const Sprite& zh; const char* en; };',
+            'static constexpr TipMessage tipMessages[] = {']
+for name, zh, en in tip_art.messages:
+    if not zh.strip() or not en.strip() or any(c not in chars+ascii_lowercase+' ' for c in en):
+        raise ValueError(f'Incomplete or unsupported tip translation: {name}')
+    sprites.append(f'    {{Tip::{name},tip{name},"{en}"}},')
+sprites.append('};')
 (out/'atlas.inc').write_text('\n'.join(sprites)+'\n',encoding='ascii')
 with (out/'atlas.bin').open('wb') as f:
     for level in range(4):
@@ -202,8 +238,8 @@ quality.write(out/'quality.bin')
 resources = ['101 RCDATA "build\\\\atlas.bin"', '102 RCDATA "build\\\\quality.bin"']
 resources.append(r'''
 1 VERSIONINFO
-FILEVERSION 1,5,0,3
-PRODUCTVERSION 1,5,0,3
+FILEVERSION 1,5,1,3
+PRODUCTVERSION 1,5,1,3
 FILEFLAGS 0
 FILETYPE 2
 BEGIN
@@ -212,8 +248,8 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "Intelligent Bracelet for L4N\0"
-   VALUE "FileVersion", "1.5.0\0"
-   VALUE "ProductVersion", "1.5.0\0"
+   VALUE "FileVersion", "1.5.1\0"
+   VALUE "ProductVersion", "1.5.1\0"
    VALUE "OriginalFilename", "IntelligentBracelet.dll\0"
    VALUE "ProductName", "IntelligentBracelet\0"
   END
@@ -225,10 +261,10 @@ BEGIN
 END
 ''')
 portraits.bake(out/'portraits.bin')
-for build in (1500003, 1500004):
-    (out/f'identity-{build}.bin').write_bytes(f'IBUP/1\n{build}\n1.5.0\n'.encode('ascii'))
-resources.extend(['#ifdef IB_LAB_NEXT', '104 RCDATA "build\\\\identity-1500004.bin"',
-                  '#else', '104 RCDATA "build\\\\identity-1500003.bin"', '#endif'])
+for build in (1501003, 1501004):
+    (out/f'identity-{build}.bin').write_bytes(f'IBUP/1\n{build}\n1.5.1\n'.encode('ascii'))
+resources.extend(['#ifdef IB_LAB_NEXT', '104 RCDATA "build\\\\identity-1501004.bin"',
+                  '#else', '104 RCDATA "build\\\\identity-1501003.bin"', '#endif'])
 # Preserve the notices when a local installation contains only the DLL.
 licenses = ('LICENSE', 'vendor/RmlUi/LICENSE.txt',
             'vendor/RmlUi/Include/RmlUi/Core/Containers/LICENSE.txt')

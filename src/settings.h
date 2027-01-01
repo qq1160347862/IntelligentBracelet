@@ -1,4 +1,5 @@
 #pragma once
+#include "language.h"
 #include <cstdint>
 #include <string>
 
@@ -64,6 +65,8 @@ struct Settings {
     ViewLag viewLag = ViewLag::Sync;
     float viewLagTime = .10f; // Custom time in seconds, independent of L4N's live value.
     bool autoCheckUpdates = true;
+    int updateTipSeconds = 30;
+    Language language = Language::Auto;
 
     bool particlesVisible() const {
         return particles && particleDensity>0 && particleBrightness>0 &&
@@ -82,7 +85,8 @@ void SetDiagnostics(const char* ascii);
 void SetDiagnosticProvider(void (*refresh)());
 
 struct UpdateMenuState {
-    std::string status = "更新服务未就绪", available;
+    static constexpr Caption initial{"更新服务未就绪", "Updater not ready"};
+    std::string status = initial.get(EnglishActive()), available;
     bool canInstall = false, canRollback = false;
     std::uint64_t generation = 0;
 };

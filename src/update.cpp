@@ -125,15 +125,15 @@ struct Paths {
     }
 };
 
-const char* message(PackageResult r) {
+Caption message(PackageResult r) {
     switch(r) {
-        case PackageResult::Missing: return "未找到订阅包";
-        case PackageResult::Io: return "更新包被占用或不可读";
-        case PackageResult::Signature: return "签名验证失败";
-        case PackageResult::Integrity: return "内容校验失败";
-        case PackageResult::Incompatible: return "版本或平台不匹配";
-        case PackageResult::Disabled: return "未配置签名公钥";
-        default: return "更新包格式无效";
+        case PackageResult::Missing: return Caption{"未找到订阅包", "Workshop package not found"};
+        case PackageResult::Io: return Caption{"更新包被占用或不可读", "Package busy or unreadable"};
+        case PackageResult::Signature: return Caption{"签名验证失败", "Signature verification failed"};
+        case PackageResult::Integrity: return Caption{"内容校验失败", "Integrity check failed"};
+        case PackageResult::Incompatible: return Caption{"版本或平台不匹配", "Version or platform mismatch"};
+        case PackageResult::Disabled: return Caption{"未配置签名公钥", "No signing key configured"};
+        default: return Caption{"更新包格式无效", "Invalid package format"};
     }
 }
 
@@ -153,6 +153,16 @@ Swap swapFiles(File& current,File& replacement,const std::wstring& save,const st
 class Controller {
     Paths p;
     UpdateMenuState state;
+    Caption status=UpdateMenuState::initial;
+    UpdateMenuState snapshot() const {
+        auto view=state;
+        const bool english=EnglishActive();
+        if(started && !TrustedKey()) {
+            const auto id=std::to_string(workshopId);
+            view.status=english?"Workshop "+id+" disabled":"工坊 "+id+" 未启用";
+        } else view.status=status.get(english);
+        return view;
+    }
     bool started=false, blocked=true, trial=false, recovered=false;
     Digest current{}, offered{};
     uint32_t available=0;
@@ -164,14 +174,14 @@ class Controller {
         state.available.clear();
         available=0;
     }
-    void stop(const char* text,Tip t=Tip::UpdateError) {
+    void stop(Caption text,Tip t=Tip::UpdateError) {
         blocked=true;
         clearOffer();
         state.canRollback=false;
-        state.status=text;
+        status=text;
         notice=t;
     }
-    void conflict() { stop("更新文件不一致，请检查备份"); }
+    void conflict() { stop(Caption{"更新文件不一致，请检查备份", "Update conflict. Check backup"}); }
     bool validPair(const Record& record, File& old) const {
         return record.valid() && record.target==kBuild && record.newHash==current &&
                old.open(p.old) && old.matches(record.oldHash);
@@ -189,9 +199,9 @@ class Controller {
             case Swap::Ok:
                 // The mapped image now occupies .new. The previous version
                 // verifies the journal and removes it after the next restart.
-                return stop(automatic?"上次启动中断，已回滚，请重启":"已回滚，请重启游戏",Tip::Restart);
-            case Swap::Stranded: return stop("回滚中断，请退出后恢复 .old");
-            default: return stop("回滚受阻，原文件保留");
+                return stop(automatic?Caption{"上次启动中断，已回滚，请重启", "Startup failed. Rolled back. Restart game"}:Caption{"已回滚，请重启游戏", "Rolled back. Restart game"},Tip::Restart);
+            case Swap::Stranded: return stop(Caption{"回滚中断，请退出后恢复 .old", "Rollback failed. Exit and restore .old"});
+            default: return stop(Caption{"回滚受阻，原文件保留", "Rollback blocked. Original kept"});
         }
     }
 
@@ -215,21 +225,21 @@ class Controller {
             }
             if(!meta.remove()) return conflict();
             recovered=true;
-            state.status="已恢复上一版";
+            status=Caption{"已恢复上一版", "Previous version restored"};
             return;
         }
         if(!missing(p.staged) || !validPair(r,old)) return conflict();
         history=r;
         if(trying) return restore(old,true);
         if(pending) {
-            if(!meta.move(p.trying)) return stop("无法记录启动进度");
+            if(!meta.move(p.trying)) return stop(Caption{"无法记录启动进度", "Cannot record startup progress"});
             // Retain an exclusive mutation handle during the trial. A second
             // instance cannot mistake this live startup for an earlier crash.
             meta.swap(trialFile);
             trial=true;
-            state.status="新版启动验证中";
+            status=Caption{"新版启动验证中", "Verifying new version on startup"};
         } else {
-            state.status="已保留上一版";
+            status=Caption{"已保留上一版", "Previous version kept"};
             state.canRollback=true;
         }
     }
@@ -243,12 +253,12 @@ class Controller {
         Package pkg;
         auto result=read(pkg);
         if(result!=PackageResult::Ok) {
-            state.status=message(result);
+            status=message(result);
             if(!automatic || result!=PackageResult::Missing) notice=Tip::UpdateError;
             return;
         }
         if(pkg.build<=kBuild || pkg.digest==current) {
-            state.status=pkg.build<kBuild?"已忽略旧版更新包":"已是当前版本";
+            status=pkg.build<kBuild?Caption{"已忽略旧版更新包", "Older package ignored"}:Caption{"已是当前版本", "Up to date"};
             return;
         }
         if(trial) return;
@@ -256,7 +266,7 @@ class Controller {
         available=pkg.build;
         state.available=pkg.version+"  #"+std::to_string(pkg.build);
         state.canInstall=true;
-        state.status="签名已验证，可安装";
+        status=Caption{"签名已验证，可安装", "Signature verified. Ready to install"};
         if(automatic) notice=Tip::UpdateFound;
     }
 
@@ -266,7 +276,7 @@ class Controller {
         const bool same=pkg.build==available && pkg.build>kBuild && pkg.digest==offered;
         clearOffer();
         if(result!=PackageResult::Ok || !same) {
-            state.status=result==PackageResult::Ok?"包已变化，请重新检查":message(result);
+            status=result==PackageResult::Ok?Caption{"包已变化，请重新检查", "Package changed. Check again"}:message(result);
             notice=Tip::UpdateError;
             return;
         }
@@ -276,36 +286,36 @@ class Controller {
         if(!r.seal() || !missing(p.pending) || !missing(p.trying) || !missing(p.staged) ||
            (!state.canRollback && (!missing(p.old) || !missing(p.good)))) return conflict();
         if(!active.open(p.dll)) {
-            state.status="插件被占用或无写入权限";
+            status=Caption{"插件被占用或无写入权限", "Plugin busy or write access denied"};
             notice=Tip::UpdateError;
             return;
         }
         if(!active.matches(current) || (state.canRollback && !checkBackup(priorMeta,prior))) return conflict();
-        if(!stage.open(p.staged,true)) return stop("无法新建临时文件");
+        if(!stage.open(p.staged,true)) return stop(Caption{"无法新建临时文件", "Cannot create temporary file"});
         if(!stage.write(pkg.dll.data(),static_cast<DWORD>(pkg.dll.size())) || !stage.matches(pkg.digest)) {
             stage.remove();
-            return stop("写入或回读失败，已取消");
+            return stop(Caption{"写入或回读失败，已取消", "Write or readback failed. Canceled"});
         }
         if(!meta.open(p.pending,true)) {
             stage.remove();
-            return stop("无法新建更新记录");
+            return stop(Caption{"无法新建更新记录", "Cannot create update record"});
         }
         if(!meta.write(&r,sizeof(r))) {
             stage.remove(); meta.remove();
-            return stop("无法保存更新记录");
+            return stop(Caption{"无法保存更新记录", "Cannot save update record"});
         }
         // Retire a previous backup only after the new package and record
         // have been flushed and the running image has been pinned.
         if(state.canRollback && (!prior.remove() || !priorMeta.remove())) {
             stage.remove(); meta.remove();
-            return stop("无法轮换上一版，已取消");
+            return stop(Caption{"无法轮换上一版，已取消", "Cannot rotate backup. Canceled"});
         }
         switch(swapFiles(active,stage,p.old,p.dll)) {
-            case Swap::Ok: return stop("已安装，请重启游戏",Tip::Restart);
-            case Swap::Stranded: return stop("安装中断，请退出后恢复 .old");
+            case Swap::Ok: return stop(Caption{"已安装，请重启游戏", "Installed. Restart game"},Tip::Restart);
+            case Swap::Stranded: return stop(Caption{"安装中断，请退出后恢复 .old", "Install failed. Exit and restore .old"});
             default:
                 stage.remove(); meta.remove();
-                return stop("替换失败，已保留原版");
+                return stop(Caption{"替换失败，已保留原版", "Replacement failed. Original kept"});
         }
     }
     bool checkAfterTrial=false;
@@ -314,14 +324,11 @@ public:
         if(started) return;
         started=true;
         // Never probe the workshop until the trust anchor and host path are known.
-        if(!TrustedKey()) {
-            state.status="工坊 "+std::to_string(workshopId)+" 未启用";
-            return;
-        }
-        if(!p.init()) {state.status="不支持此安装路径"; return;}
-        if(!FileHash(p.dll.c_str(),current)) return stop("无法读取当前插件");
+        if(!TrustedKey()) return;
+        if(!p.init()) {status=Caption{"不支持此安装路径", "Unsupported install path"}; return;}
+        if(!FileHash(p.dll.c_str(),current)) return stop(Caption{"无法读取当前插件", "Cannot read current plugin"});
         blocked=false;
-        state.status="等待手动检查";
+        status=Caption{"等待手动检查", "Waiting for manual check"};
         recover();
         if(blocked || !automatic || recovered) return;
         if(trial) checkAfterTrial=true;
@@ -332,14 +339,14 @@ public:
         trial=false;
         const bool ok=trialFile.move(p.good);
         trialFile.close();
-        if(!ok) return stop("启动验证记录受阻");
+        if(!ok) return stop(Caption{"启动验证记录受阻", "Cannot save startup verification"});
         ++state.generation;
         state.canRollback=true;
-        state.status="启动验证通过，可回滚";
+        status=Caption{"启动验证通过，可回滚", "Startup verified. Rollback available"};
         if(checkAfterTrial) check(true);
     }
     UpdateMenuState menu(UpdateAction action,uint64_t generation) {
-        if(blocked || trial || action==UpdateAction::Query) return state;
+        if(blocked || trial || action==UpdateAction::Query) return snapshot();
         if(action==UpdateAction::Check) check(false);
         else if(generation==state.generation) {
             if(action==UpdateAction::Install && state.canInstall) install();
@@ -349,14 +356,14 @@ public:
                 else conflict();
             }
         }
-        return state;
+        return snapshot();
     }
     void failed() noexcept {
         blocked=true;
         state.canInstall=state.canRollback=false;
         state.available.clear();
         notice=Tip::UpdateError;
-        try { state.status="更新异常，已停止操作"; } catch(...) {}
+        status=Caption{"更新异常，已停止操作", "Update failed. Operation stopped"};
     }
 };
 Controller controller;

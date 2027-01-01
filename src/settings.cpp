@@ -27,20 +27,30 @@ char diagnostics[256]{};
 void (*refreshDiagnostics)()=nullptr;
 UpdateProvider updateProvider = nullptr;
 std::wstring ini;
-const char* warning = "";
+Caption warning{"", ""};
 
 enum Page { Root, Style, Health, Temp, TextColor, Inspect, CheckPose, InspectMotion, TipOptions,
             Rendering, Overall, OverallAngles, Details, DetailPose, Bars, BarAngles, Outer, OuterAngles,
             Effects, ScanOptions, ParticleOptions, ParticleColor,
-            Bindings, Keys, TeamKeys, System, Report, Confirm, Updates, Edit, IniOnly };
-constexpr const char* titles[] = {
-    "智能手环 IntelligentBracelet", "外观与颜色", "生命颜色",
-    "临时生命颜色", "辅助文字颜色", "检视设置", "检视位置", "检视晃动", "动态提示",
-    "渲染与分层", "整体界面", "整体界面角度", "详细信息", "详细信息位置与角度", "血量与箭头", "血量与箭头角度", "内圈刻度与指南针", "内圈刻度与指南针角度",
-    "全息特效", "扫描设置", "粒子设置", "粒子颜色",
-    "编辑按钮", "检视按键", "队友界面切换键", "诊断与重置", "挂载状态", "恢复全部默认设置", "版本与更新", "微调"
+            Bindings, Keys, TeamKeys, System, Report, Confirm, Updates, Edit, Languages, IniOnly };
+constexpr Caption titles[] = {
+    {"智能手环 IntelligentBracelet", "IntelligentBracelet"},
+    {"外观与颜色", "Appearance & Colors"}, {"生命颜色", "Health Color"},
+    {"临时生命颜色", "Temp Health Color"}, {"辅助文字颜色", "Secondary Text Color"},
+    {"检视设置", "Inspection"}, {"检视位置", "Inspection Position"},
+    {"检视晃动", "Inspection Motion"}, {"动态提示", "Notifications"},
+    {"渲染与分层", "Rendering & Layers"}, {"整体界面", "Entire UI"},
+    {"整体界面角度", "UI Rotation"}, {"详细信息", "Details"},
+    {"详细信息位置与角度", "Details Position & Rotation"}, {"血量与箭头", "Health & Arrows"},
+    {"血量与箭头角度", "Health & Arrow Rotation"}, {"内圈刻度与指南针", "Inner Dial & Compass"},
+    {"内圈刻度与指南针角度", "Dial & Compass Rotation"}, {"全息特效", "Holographic Effects"},
+    {"扫描设置", "Scan Settings"}, {"粒子设置", "Particle Settings"}, {"粒子颜色", "Particle Color"},
+    {"编辑按钮", "Key Bindings"}, {"检视按键", "Inspect Key"}, {"队友界面切换键", "Squad Panel Key"},
+    {"诊断与重置", "Diagnostics & Reset"}, {"挂载状态", "Attachment Status"},
+    {"恢复全部默认设置", "Reset All Settings"}, {"版本与更新", "Version & Updates"},
+    {"微调", "Adjust"}, {"语言 / Language", "Language / 语言"}
 };
-static_assert(std::size(titles) == Edit + 1);
+static_assert(std::size(titles) == IniOnly);
 
 Page LayerSubpage(Page page) {
     switch (page) {
@@ -58,7 +68,7 @@ std::atomic<ULONGLONG> captureUntil{0};
 Page capturePage = Root;
 int candidate = 0;
 
-std::string KeyLabel(int vk) {
+std::string KeyLabel(int vk, bool english) {
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, char(vk));
     if (vk == VK_LBUTTON) return "MOUSE1";
     if (vk == VK_RBUTTON) return "MOUSE2";
@@ -66,13 +76,43 @@ std::string KeyLabel(int vk) {
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "NUMPAD" + std::to_string(vk-VK_NUMPAD0);
     if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk-VK_F1+1);
     if (vk == VK_OEM_5) return "Backslash";
+    // Windows returns key names in the active keyboard layout's language.
+    if (english) {
+        switch (vk) {
+        case VK_SPACE: return "Space";
+        case VK_SHIFT: return "Shift";
+        case VK_LSHIFT: return "Left Shift";
+        case VK_RSHIFT: return "Right Shift";
+        case VK_MENU: return "Alt";
+        case VK_LMENU: return "Left Alt";
+        case VK_RMENU: return "Right Alt";
+        case VK_CONTROL: return "Ctrl";
+        case VK_LCONTROL: return "Left Ctrl";
+        case VK_RCONTROL: return "Right Ctrl";
+        case VK_RETURN: return "Enter";
+        case VK_TAB: return "Tab";
+        case VK_CAPITAL: return "Caps Lock";
+        case VK_BACK: return "Backspace";
+        case VK_LEFT: return "Left";
+        case VK_RIGHT: return "Right";
+        case VK_UP: return "Up";
+        case VK_DOWN: return "Down";
+        case VK_INSERT: return "Insert";
+        case VK_DELETE: return "Delete";
+        case VK_HOME: return "Home";
+        case VK_END: return "End";
+        case VK_PRIOR: return "Page Up";
+        case VK_NEXT: return "Page Down";
+        }
+    }
     const auto code = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
     const auto scan = LONG(((code & 255u) << 16) | (code > 255 ? 1u << 24 : 0u));
     wchar_t name[32]{};
     char label[96]{};
     if (code && GetKeyNameTextW(scan, name, 32) &&
         WideCharToMultiByte(CP_UTF8, 0, name, -1, label, sizeof label, nullptr, nullptr) &&
-        std::string_view(label).find_first_of("\"\\{}\n\r") == std::string_view::npos)
+        std::string_view(label).find_first_of("\"\\{}\n\r") == std::string_view::npos &&
+        (!english || std::all_of(label, label + sizeof label, [](unsigned char c) { return c < 128; })))
         return label;
     return "VK " + std::to_string(vk);
 }
@@ -83,7 +123,7 @@ void SeparateKeys(Settings& s) {
 }
 
 enum Kind { Switch, Pipeline, Mode, LagMode, KeyCode, Channel, Angle, SignedAngle, Shift, Scale,
-            Intensity, ParticleScale, Speed, ScanMultiplier, LagSeconds };
+            Intensity, ParticleScale, Speed, ScanMultiplier, LagSeconds, TipSeconds, LanguageChoice };
 struct Limits { float low, high, steps[3]; int decimals; };
 constexpr Limits limits[] = {
     {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 2, {}, 0}, {1, 254, {}, 0},
@@ -91,23 +131,25 @@ constexpr Limits limits[] = {
     {0, 360, {1, 10, 90}, 0}, {-180, 180, {1, 10, 90}, 0},
     {-10, 10, {.01f, .1f, 1}, 2}, {0, 10, {.01f, .1f, 1}, 2},
     {0, 2, {.01f, .1f, .5f}, 2}, {.5f, 2, {.01f, .1f, .5f}, 2}, {0, 3, {.01f, .1f, .5f}, 2},
-    {0, 20, {1, 5, 10}, 0}, {0, .50f, {.01f, .05f, .10f}, 2}
+    {0, 20, {1, 5, 10}, 0}, {0, .50f, {.01f, .05f, .10f}, 2},
+    {5, 120, {1, 5, 30}, 0}, {0, 2, {}, 0}
 };
-static_assert(std::size(limits) == LagSeconds + 1);
+static_assert(std::size(limits) == LanguageChoice + 1);
 
 // The same bindings define the INI spelling, menu grouping, range and precision.
 struct Field {
     Page page;
     Kind kind;
     const char* key;
-    const char* label;
+    Caption label;
     float (*read)(const Settings&);
     void (*write)(Settings&, float);
 
     void assign(Settings& s, float v) const {
         const auto& lim = limits[kind];
         if (!std::isfinite(v) || (kind == KeyCode && (v < 1 || v > 254))) return;
-        if (kind == LagMode && (v < lim.low || v > lim.high || v != std::round(v))) return;
+        if ((kind == LagMode || kind == LanguageChoice) &&
+            (v < lim.low || v > lim.high || v != std::round(v))) return;
         v = std::clamp(v, lim.low, lim.high);
         write(s, lim.decimals ? std::round(v * 100) / 100 : std::round(v));
     }
@@ -115,86 +157,89 @@ struct Field {
 #define BIND(page, kind, key, label, member) \
     {page, kind, #key, label, [](const Settings& s) { return static_cast<float>(s.member); }, \
         [](Settings& s, float n) { s.member = static_cast<decltype(s.member)>(n); }}
-#define BIND_LAYER(page, position, angles, label, layer) \
-    BIND(page, Scale, layer##Scale, label "缩放", layer.scale), \
-    BIND(position, Shift, layer##X, label "位置 X", layer.pos.x), \
-    BIND(position, Shift, layer##Y, label "位置 Y", layer.pos.y), \
-    BIND(position, Shift, layer##Z, label "位置 Z", layer.pos.z), \
-    BIND(angles, SignedAngle, layer##RX, label "角度 X", layer.rot.x), \
-    BIND(angles, SignedAngle, layer##RY, label "角度 Y", layer.rot.y), \
-    BIND(angles, SignedAngle, layer##RZ, label "角度 Z", layer.rot.z)
+#define BIND_LAYER(page, position, angles, zh, en, layer) \
+    BIND(page, Scale, layer##Scale, Caption(zh "缩放", en " scale"), layer.scale), \
+    BIND(position, Shift, layer##X, Caption(zh "位置 X", en " position X"), layer.pos.x), \
+    BIND(position, Shift, layer##Y, Caption(zh "位置 Y", en " position Y"), layer.pos.y), \
+    BIND(position, Shift, layer##Z, Caption(zh "位置 Z", en " position Z"), layer.pos.z), \
+    BIND(angles, SignedAngle, layer##RX, Caption(zh "角度 X", en " rotation X"), layer.rot.x), \
+    BIND(angles, SignedAngle, layer##RY, Caption(zh "角度 Y", en " rotation Y"), layer.rot.y), \
+    BIND(angles, SignedAngle, layer##RZ, Caption(zh "角度 Z", en " rotation Z"), layer.rot.z)
+constexpr Caption hidden{"", ""};
 constexpr Field fields[] = {
-    BIND(Root, Switch, wristband_enabled, "启用手环", enabled),
-    BIND(Rendering, Pipeline, quality, "渲染模式", quality),
-    BIND(Rendering, Switch, layered, "立体模式", layered),
-    BIND_LAYER(Overall, Overall, OverallAngles, "整体界面", overall),
+    BIND(Root, Switch, wristband_enabled, Caption("启用手环", "Enable bracelet"), enabled),
+    BIND(Rendering, Pipeline, quality, Caption("渲染模式", "Renderer"), quality),
+    BIND(Rendering, Switch, layered, Caption("立体模式", "Layer depth"), layered),
+    BIND_LAYER(Overall, Overall, OverallAngles, "整体界面", "UI", overall),
     // L4N has seven rows per page. Keep all four switches directly on Details.
-    BIND_LAYER(Details, DetailPose, DetailPose, "详细信息", details),
-    BIND_LAYER(Bars, Bars, BarAngles, "血量与箭头", bars),
-    BIND_LAYER(Outer, Outer, OuterAngles, "内圈刻度与指南针", outer),
-    BIND(Effects, Switch, particles, "粒子场", particles),
-    BIND(ScanOptions, Switch, scanlines, "全息扫描线", scanlines),
-    BIND(ScanOptions, ScanMultiplier, scanlineMultiplier, "扫描线强度", scanlineStrength),
-    BIND(ScanOptions, Switch, scanWave, "扫描波", scanWave),
-    BIND(Effects, Switch, panelReveal, "检视分层展开", panelReveal),
-    BIND(Effects, Switch, dynamicOpacity, "动态透明度", dynamicOpacity),
-    BIND(Effects, Switch, digitalGlitch, "信息层故障干扰", digitalGlitch),
-    BIND(ParticleOptions, Intensity, particleDensity, "粒子密度", particleDensity),
-    BIND(ParticleOptions, ParticleScale, particleSize, "粒子大小", particleSize),
-    BIND(ParticleOptions, Speed, particleSpeed, "粒子速度", particleSpeed),
-    BIND(ParticleOptions, Intensity, particleBrightness, "粒子亮度", particleBrightness),
-    BIND(ParticleColor, Channel, particleColorR, "粒子 红", particleColor.r),
-    BIND(ParticleColor, Channel, particleColorG, "粒子 绿", particleColor.g),
-    BIND(ParticleColor, Channel, particleColorB, "粒子 蓝", particleColor.b),
-    BIND(ParticleColor, Channel, particleColorA, "粒子 不透明度", particleColor.a),
-    BIND(TipOptions, Switch, tips, "启用提示框", tips),
-    BIND(TipOptions, Switch, infoTips, "空闲小贴士", infoTips),
-    BIND(Style, Switch, spin, "自动旋转", spin),
+    BIND_LAYER(Details, DetailPose, DetailPose, "详细信息", "Details", details),
+    BIND_LAYER(Bars, Bars, BarAngles, "血量与箭头", "Health & arrows", bars),
+    BIND_LAYER(Outer, Outer, OuterAngles, "内圈刻度与指南针", "Dial & compass", outer),
+    BIND(Effects, Switch, particles, Caption("粒子场", "Particle field"), particles),
+    BIND(ScanOptions, Switch, scanlines, Caption("全息扫描线", "Holographic scanlines"), scanlines),
+    BIND(ScanOptions, ScanMultiplier, scanlineMultiplier, Caption("扫描线强度", "Scanline strength"), scanlineStrength),
+    BIND(ScanOptions, Switch, scanWave, Caption("扫描波", "Scan wave"), scanWave),
+    BIND(Effects, Switch, panelReveal, Caption("检视分层展开", "Layer reveal on inspect"), panelReveal),
+    BIND(Effects, Switch, dynamicOpacity, Caption("动态透明度", "Dynamic opacity"), dynamicOpacity),
+    BIND(Effects, Switch, digitalGlitch, Caption("信息层故障干扰", "Details glitch"), digitalGlitch),
+    BIND(ParticleOptions, Intensity, particleDensity, Caption("粒子密度", "Particle density"), particleDensity),
+    BIND(ParticleOptions, ParticleScale, particleSize, Caption("粒子大小", "Particle size"), particleSize),
+    BIND(ParticleOptions, Speed, particleSpeed, Caption("粒子速度", "Particle speed"), particleSpeed),
+    BIND(ParticleOptions, Intensity, particleBrightness, Caption("粒子亮度", "Particle brightness"), particleBrightness),
+    BIND(ParticleColor, Channel, particleColorR, Caption("粒子 红", "Particle red"), particleColor.r),
+    BIND(ParticleColor, Channel, particleColorG, Caption("粒子 绿", "Particle green"), particleColor.g),
+    BIND(ParticleColor, Channel, particleColorB, Caption("粒子 蓝", "Particle blue"), particleColor.b),
+    BIND(ParticleColor, Channel, particleColorA, Caption("粒子 不透明度", "Particle opacity"), particleColor.a),
+    BIND(TipOptions, Switch, tips, Caption("启用提示框", "Enable notifications"), tips),
+    BIND(TipOptions, Switch, infoTips, Caption("空闲小贴士", "Idle hints"), infoTips),
+    BIND(Style, Switch, spin, Caption("自动旋转", "Auto-rotate"), spin),
     // Preserve existing calibrations when saving unrelated menu changes.
-    BIND(IniOnly, Scale, wristbandR, nullptr, radius),
-    BIND(IniOnly, Shift, wristbandX, nullptr, pos.x),
-    BIND(IniOnly, Shift, wristbandY, nullptr, pos.y),
-    BIND(IniOnly, Shift, wristbandZ, nullptr, pos.z),
-    BIND(IniOnly, Angle, wristbandRX, nullptr, rot.x),
-    BIND(IniOnly, Angle, wristbandRY, nullptr, rot.y),
-    BIND(IniOnly, Angle, wristbandRZ, nullptr, rot.z),
-    BIND(Health, Channel, ColorR, "生命 红", health.r),
-    BIND(Health, Channel, ColorG, "生命 绿", health.g),
-    BIND(Health, Channel, ColorB, "生命 蓝", health.b),
-    BIND(Health, Channel, ColorA, "生命 不透明度", health.a),
-    BIND(Temp, Channel, ColorAR, "临时生命 红", temp.r),
-    BIND(Temp, Channel, ColorAG, "临时生命 绿", temp.g),
-    BIND(Temp, Channel, ColorAB, "临时生命 蓝", temp.b),
-    BIND(Temp, Channel, ColorAA, "临时生命 不透明度", temp.a),
-    BIND(TextColor, Channel, ColorTR, "辅助文字 红", text.r),
-    BIND(TextColor, Channel, ColorTG, "辅助文字 绿", text.g),
-    BIND(TextColor, Channel, ColorTB, "辅助文字 蓝", text.b),
-    BIND(TextColor, Channel, ColorTA, "辅助文字 不透明度", text.a),
-    BIND(Details, Switch, AmmoCount_enable, "显示弹药", ammo),
-    BIND(Details, Switch, AmmoCountEye, "跟随视角", ammoEye),
-    BIND(IniOnly, Scale, AmmoCountS, nullptr, ammoScale),
-    BIND(Details, Switch, throwable_icons, "投掷物类型图标", throwableIcons),
-    BIND(Details, Switch, upgraded_ammo_icons, "特殊弹药图标", upgradeIcons),
-    BIND(IniOnly, Shift, AmmoCountX, nullptr, ammoPos.x),
-    BIND(IniOnly, Shift, AmmoCountY, nullptr, ammoPos.y),
-    BIND(IniOnly, Shift, AmmoCountZ, nullptr, ammoPos.z),
-    BIND(IniOnly, SignedAngle, AmmoCountRX, nullptr, ammoRot.x),
-    BIND(IniOnly, SignedAngle, AmmoCountRY, nullptr, ammoRot.y),
-    BIND(IniOnly, SignedAngle, AmmoCountRZ, nullptr, ammoRot.z),
-    BIND(Inspect, Switch, Inspection, "启用检视", inspection),
-    BIND(Inspect, Mode, inspection_toggle, "触发方式", toggle),
-    BIND(Inspect, Switch, status_enable, "显示生命状态", status),
-    BIND(Inspect, Switch, compass_enable, "显示罗盘", compass),
-    BIND(CheckPose, Shift, checkX, "检视位置 X", checkPos.x),
-    BIND(CheckPose, Shift, checkY, "检视位置 Y", checkPos.y),
-    BIND(CheckPose, Shift, checkZ, "检视位置 Z", checkPos.z),
-    BIND(InspectMotion, Switch, inspectBob, "走动晃动", inspectBob),
-    BIND(InspectMotion, LagMode, viewLag, "随视角滞后时间", viewLag),
-    BIND(InspectMotion, LagSeconds, viewLagTime, "自定义滞后时间", viewLagTime),
+    BIND(IniOnly, Scale, wristbandR, hidden, radius),
+    BIND(IniOnly, Shift, wristbandX, hidden, pos.x),
+    BIND(IniOnly, Shift, wristbandY, hidden, pos.y),
+    BIND(IniOnly, Shift, wristbandZ, hidden, pos.z),
+    BIND(IniOnly, Angle, wristbandRX, hidden, rot.x),
+    BIND(IniOnly, Angle, wristbandRY, hidden, rot.y),
+    BIND(IniOnly, Angle, wristbandRZ, hidden, rot.z),
+    BIND(Health, Channel, ColorR, Caption("生命 红", "Health red"), health.r),
+    BIND(Health, Channel, ColorG, Caption("生命 绿", "Health green"), health.g),
+    BIND(Health, Channel, ColorB, Caption("生命 蓝", "Health blue"), health.b),
+    BIND(Health, Channel, ColorA, Caption("生命 不透明度", "Health opacity"), health.a),
+    BIND(Temp, Channel, ColorAR, Caption("临时生命 红", "Temp health red"), temp.r),
+    BIND(Temp, Channel, ColorAG, Caption("临时生命 绿", "Temp health green"), temp.g),
+    BIND(Temp, Channel, ColorAB, Caption("临时生命 蓝", "Temp health blue"), temp.b),
+    BIND(Temp, Channel, ColorAA, Caption("临时生命 不透明度", "Temp health opacity"), temp.a),
+    BIND(TextColor, Channel, ColorTR, Caption("辅助文字 红", "Text red"), text.r),
+    BIND(TextColor, Channel, ColorTG, Caption("辅助文字 绿", "Text green"), text.g),
+    BIND(TextColor, Channel, ColorTB, Caption("辅助文字 蓝", "Text blue"), text.b),
+    BIND(TextColor, Channel, ColorTA, Caption("辅助文字 不透明度", "Text opacity"), text.a),
+    BIND(Details, Switch, AmmoCount_enable, Caption("显示弹药", "Show ammo"), ammo),
+    BIND(Details, Switch, AmmoCountEye, Caption("跟随视角", "Follow view"), ammoEye),
+    BIND(IniOnly, Scale, AmmoCountS, hidden, ammoScale),
+    BIND(Details, Switch, throwable_icons, Caption("投掷物类型图标", "Throwable type icons"), throwableIcons),
+    BIND(Details, Switch, upgraded_ammo_icons, Caption("特殊弹药图标", "Special ammo icons"), upgradeIcons),
+    BIND(IniOnly, Shift, AmmoCountX, hidden, ammoPos.x),
+    BIND(IniOnly, Shift, AmmoCountY, hidden, ammoPos.y),
+    BIND(IniOnly, Shift, AmmoCountZ, hidden, ammoPos.z),
+    BIND(IniOnly, SignedAngle, AmmoCountRX, hidden, ammoRot.x),
+    BIND(IniOnly, SignedAngle, AmmoCountRY, hidden, ammoRot.y),
+    BIND(IniOnly, SignedAngle, AmmoCountRZ, hidden, ammoRot.z),
+    BIND(Inspect, Switch, Inspection, Caption("启用检视", "Enable inspection"), inspection),
+    BIND(Inspect, Mode, inspection_toggle, Caption("触发方式", "Activation"), toggle),
+    BIND(Inspect, Switch, status_enable, Caption("显示生命状态", "Show health"), status),
+    BIND(Inspect, Switch, compass_enable, Caption("显示罗盘", "Show compass"), compass),
+    BIND(CheckPose, Shift, checkX, Caption("检视位置 X", "Inspect position X"), checkPos.x),
+    BIND(CheckPose, Shift, checkY, Caption("检视位置 Y", "Inspect position Y"), checkPos.y),
+    BIND(CheckPose, Shift, checkZ, Caption("检视位置 Z", "Inspect position Z"), checkPos.z),
+    BIND(InspectMotion, Switch, inspectBob, Caption("走动晃动", "Walk bob"), inspectBob),
+    BIND(InspectMotion, LagMode, viewLag, Caption("随视角滞后时间", "View lag"), viewLag),
+    BIND(InspectMotion, LagSeconds, viewLagTime, Caption("自定义滞后时间", "Custom lag"), viewLagTime),
     // Key fields own their capture pages. Only Bindings lists these actions.
     BIND(Keys, KeyCode, inpect_bind, titles[Keys], key),
     BIND(TeamKeys, KeyCode, team_bind, titles[TeamKeys], teamKey),
-    BIND(Updates, Switch, autoCheckUpdates, "启动时自动检查", autoCheckUpdates),
+    BIND(Updates, Switch, autoCheckUpdates, Caption("启动时自动检查", "Check on startup"), autoCheckUpdates),
+    BIND(Updates, TipSeconds, updateTipSeconds, Caption("更新提示时长", "Update tip duration"), updateTipSeconds),
+    BIND(IniOnly, LanguageChoice, language, hidden, language),
 };
 #undef BIND_LAYER
 #undef BIND
@@ -206,10 +251,10 @@ std::string Number(float n, Kind kind) {
     return {buf, r.ptr};
 }
 
-std::string DisplayNumber(float n, Kind kind) {
+std::string DisplayNumber(float n, Kind kind, bool english) {
     auto value = Number(n, kind);
-    if (kind == ScanMultiplier) value += "倍";
-    if (kind == LagSeconds) value += " 秒";
+    if (kind == ScanMultiplier) value += english ? "x" : "倍";
+    if (kind == LagSeconds || kind == TipSeconds) value += english ? " s" : " 秒";
     return value;
 }
 
@@ -283,20 +328,21 @@ bool Load(Settings& s) {
 void Publish(const Settings& s) {
     std::lock_guard lock(stateLock);
     current = s;
+    SetPreferredLanguage(s.language);
 }
 
 void Reload() {
     Settings s;
     bool ok = Load(s);
     SeparateKeys(s);
-    warning = ok ? "" : "（配置读写失败）";
+    warning = ok ? hidden : Caption("（配置读写失败）", " (Config I/O failed)");
     if (ok) Publish(s);
 }
 
 // L4N passes user_data unchanged. Encode only small, validated choices so that
 // a previous page can still be used after returning from a nested page.
 enum Op { Open, Refresh, Flip, Listen, ApplyKey, ResetKeys, ReadIni, Reset, RestorePage, RestoreRendering, Restore,
-          CheckUpdate, AskInstall, AskRollback, ApplyUpdate, Step };
+          CheckUpdate, AskInstall, AskRollback, ApplyUpdate, Step, ChooseLanguage = Step + 6 };
 const char* __cdecl Select(void* data);
 
 // A cached L4N page can outlive the package it displayed. Each confirmation
@@ -314,7 +360,7 @@ UpdateMenuState ReadUpdate(UpdateAction action = UpdateAction::Query, std::uint6
     try {
         return updateProvider(action, generation);
     } catch (...) {
-        return {"更新失败，请重新检查", {}};
+        return {EnglishActive() ? "Update failed. Check again." : "更新失败，请重新检查", {}};
     }
 }
 
@@ -333,18 +379,20 @@ std::string UpdateLabel(std::string label) {
 const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0,
                   const UpdateMenuState* result = nullptr) {
     thread_local std::string text;
-    std::string heading = titles[page];
-    if (page == Effects) heading += "（仅质量模式）";
+    const bool english = IsEnglish(s.language);
+    auto tr = [english](const char* zh, const char* en) { return english ? en : zh; };
+    std::string heading = titles[page].get(english);
+    if (page == Effects) heading += tr("（仅质量模式）", " (Quality only)");
     bool recording = capturePage == page && RecordingMenuKey();
     if (page == Keys || page == TeamKeys) {
-        heading += "   " + KeyLabel(page == Keys ? s.key : s.teamKey);
-        if (recording) heading += "  请按新键（10 秒）";
+        heading += "   " + KeyLabel(page == Keys ? s.key : s.teamKey, english);
+        if (recording) heading += tr("  请按新键（10 秒）", "  Press a key (10 s)");
     }
     if (page == Edit) {
         const auto& f = fields[index];
-        heading = std::string(f.label) + "   " + DisplayNumber(f.read(s), f.kind);
+        heading = std::string(f.label.get(english)) + "   " + DisplayNumber(f.read(s), f.kind, english);
     }
-    text = "\"" + heading + warning + "\" {\n";
+    text = "\"" + heading + warning.get(english) + "\" {\n";
     if (refresh) text += "  \"_refresh\" \"1\"\n";
     auto item = [&](const std::string& label, Page dest, int op = Open, size_t id = 0) {
         auto token = static_cast<unsigned>((id << 16) | (op << 8) | (dest + 1));
@@ -353,77 +401,101 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0,
                       reinterpret_cast<void*>(&Select), token);
         text += "  \"" + label + row;
     };
-    auto sub = [&](Page dest) { item(titles[dest], dest); };
+    auto sub = [&](Page dest) { item(titles[dest].get(english), dest); };
     for (size_t i = 0; i < std::size(fields); ++i) {
         const auto& f = fields[i];
         if (f.kind == KeyCode) {
             if (page == Bindings)
-                item(std::string(f.label) + "   " + KeyLabel(static_cast<int>(f.read(s))), f.page);
+                item(std::string(f.label.get(english)) + "   " + KeyLabel(static_cast<int>(f.read(s)), english), f.page);
             continue;
         }
         if (page != f.page || (page == Updates && prompt.deadline)) continue;
-        std::string label(f.label);
-        if (f.kind == Switch) item(label + (f.read(s) ? "   开" : "   关"), page, Flip, i);
-        else if (f.kind == Pipeline) item(label + (s.quality ? "   质量" : "   兼容"), page, Flip, i);
-        else if (f.kind == Mode) item(label + (s.toggle ? "   点按切换" : "   按住 0.4 秒"), page, Flip, i);
+        std::string label(f.label.get(english));
+        if (f.kind == Switch) item(label + (f.read(s) ? tr("   开", "   On") : tr("   关", "   Off")), page, Flip, i);
+        else if (f.kind == Pipeline)
+            item(label + (s.quality ? tr("   质量", "   Quality") : tr("   兼容", "   Compatibility")), page, Flip, i);
+        else if (f.kind == Mode)
+            item(label + (s.toggle ? tr("   点按切换", "   Tap to toggle") : tr("   按住 0.4 秒", "   Hold 0.4 s")), page, Flip, i);
         else if (f.kind == LagMode)
-            item(label + (s.viewLag == ViewLag::Sync ? "   同步 L4N" :
-                          s.viewLag == ViewLag::Custom ? "   自定义" : "   关闭"), page, Flip, i);
+            item(label + (s.viewLag == ViewLag::Sync ? tr("   同步 L4N", "   Sync with L4N") :
+                          s.viewLag == ViewLag::Custom ? tr("   自定义", "   Custom") : tr("   关闭", "   Off")), page, Flip, i);
         else if (f.kind == LagSeconds) {
             if (s.viewLag == ViewLag::Custom)
-                item(label + "   " + DisplayNumber(f.read(s), f.kind), Edit, Open, i);
+                item(label + "   " + DisplayNumber(f.read(s), f.kind, english), Edit, Open, i);
         }
+        // L4N restores the saved parent verbatim on Back. Keep the current
+        // duration on the editor itself, just like other numeric settings.
         else item(label, Edit, Open, i);
     }
     switch (page) {
-    case Root: sub(Rendering); sub(Style); sub(Inspect); sub(Bindings); sub(TipOptions); sub(System); break;
+    case Root:
+        sub(Rendering); sub(Style); sub(Inspect); sub(Bindings);
+        // Replace the root in place, so Back cannot resurrect an old-language
+        // copy of the bracelet menu after the player makes a selection.
+        item(titles[Languages].get(english), Languages, Refresh);
+        sub(System);
+        break;
     case Rendering: sub(Overall); sub(Details); sub(Bars); sub(Outer); sub(Effects); break;
     case Effects: sub(ScanOptions); sub(ParticleOptions); break;
     case ParticleOptions: sub(ParticleColor); break;
-    case Style: sub(Health); sub(Temp); sub(TextColor); break;
+    case Style: sub(Health); sub(Temp); sub(TextColor); sub(TipOptions); break;
     case Inspect: sub(CheckPose); sub(InspectMotion); break;
-    case Bindings: item("恢复默认按键和触发方式", Bindings, ResetKeys); break;
+    case Bindings: item(tr("恢复默认按键和触发方式", "Reset keys and activation"), Bindings, ResetKeys); break;
     case Keys:
     case TeamKeys: {
         if (recording) {
-            item("按下新键后选此项保存（同键交换）", page, ApplyKey);
-            item("取消录入（Esc）", page, Refresh);
+            item(tr("按下新键后选此项保存（同键交换）", "Save key (swap if in use)"), page, ApplyKey);
+            item(tr("取消录入（Esc）", "Cancel (Esc)"), page, Refresh);
         } else {
-            item("录入新按键", page, Listen);
-            item("恢复此项默认值", page, Restore);
+            item(tr("录入新按键", "Bind new key"), page, Listen);
+            item(tr("恢复此项默认值", "Reset to default"), page, Restore);
         }
         break;
     }
     case System:
         sub(Report);
-        item("重新读取配置", System, ReadIni);
+        item(tr("重新读取配置", "Reload settings"), System, ReadIni);
         sub(Confirm);
         sub(Updates);
         break;
+    case Languages: {
+        auto choice = [&](Language mode, const char* label) {
+            item(std::string(label) + (s.language == mode ? "   [*]" : ""), Languages, ChooseLanguage, size_t(mode));
+        };
+        choice(Language::Auto, tr("跟随游戏", "Match game"));
+        choice(Language::Chinese, "中文");
+        choice(Language::English, "English");
+        item(tr("取消", "Cancel"), Root, Refresh);
+        break;
+    }
     case Updates: {
         auto update = result ? *result : ReadUpdate();
-        auto available = update.available.empty() ? "暂无" : UpdateLabel(update.available);
+        auto available = update.available.empty() ? tr("暂无", "None") : UpdateLabel(update.available);
         if (prompt.deadline) {
-            auto label = prompt.action == UpdateAction::Install ? "确认安装 " + available : "确认回滚上一版";
-            item("取消", Updates, Refresh);
-            item(label + "（手动重启游戏后生效）", Updates, ApplyUpdate, promptId);
+            auto label = prompt.action == UpdateAction::Install ? tr("确认安装 ", "Confirm install ") + available
+                                                               : tr("确认回滚上一版", "Confirm rollback");
+            item(tr("取消", "Cancel"), Updates, Refresh);
+            item(label + tr("（手动重启游戏后生效）", " (restart game manually)"), Updates, ApplyUpdate, promptId);
             break;
         }
-        item(std::string("当前版本   ") + kVersion + "  #" + std::to_string(kBuild), Updates, Refresh);
-        item("状态   " + UpdateLabel(update.status), Updates, Refresh);
-        item("可用版本   " + available, Updates, Refresh);
-        item("检查更新", Updates, CheckUpdate);
-        if (update.canInstall && !update.available.empty())
-            item("安装更新（重启游戏后生效）", Updates, AskInstall);
-        if (update.canRollback) item("回滚上一版", Updates, AskRollback);
+        item(std::string(tr("当前版本   ", "Current version   ")) + kVersion + "  #" + std::to_string(kBuild), Updates, Refresh);
+        item(tr("状态   ", "Status   ") + UpdateLabel(update.status), Updates, Refresh);
+        // Combine the version and install action only when both actions need a row.
+        const bool offered = update.canInstall && !update.available.empty();
+        const bool compact = offered && update.canRollback;
+        if (!compact) item(tr("可用版本   ", "Available version   ") + available, Updates, Refresh);
+        item(tr("检查更新", "Check for updates"), Updates, CheckUpdate);
+        if (compact) item(tr("安装更新   可用版本   ", "Install update   ") + available, Updates, AskInstall);
+        else if (offered) item(tr("安装更新（重启游戏后生效）", "Install update (restart required)"), Updates, AskInstall);
+        if (update.canRollback) item(tr("回滚上一版", "Roll back to previous version"), Updates, AskRollback);
         break;
     }
     case Report: {
         if (refreshDiagnostics) refreshDiagnostics();
         std::string info;
         { std::lock_guard lock(stateLock); info = diagnostics; }
-        item("刷新挂载状态", Report, Refresh);
-        if (info.empty()) item("等待第一人称模型", Report, Refresh);
+        item(tr("刷新挂载状态", "Refresh attachment status"), Report, Refresh);
+        if (info.empty()) item(tr("等待第一人称模型", "Waiting for viewmodel"), Report, Refresh);
         size_t pos = 0;
         for (int line = 1; line <= 6 && pos < info.size(); ++line) {
             size_t n = std::min<size_t>(36, info.find('\n', pos) - pos);
@@ -435,28 +507,30 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0,
         break;
     }
     case Confirm:
-        item(refresh ? "已恢复默认设置" : "确认恢复所有手环设置", Confirm, refresh ? Refresh : Reset);
+        item(refresh ? tr("已恢复默认设置", "Defaults restored") : tr("确认恢复所有手环设置", "Confirm reset of all settings"),
+             Confirm, refresh ? Refresh : Reset);
         break;
     case Edit: {
         const auto& f = fields[index];
         for (int i = 0; i < 6; ++i) {
-            auto delta = DisplayNumber(limits[f.kind].steps[i / 2], f.kind);
-            item(DisplayNumber(f.read(s), f.kind) + (i % 2 ? "    + " : "    - ") + delta, Edit, Step + i, index);
+            auto delta = DisplayNumber(limits[f.kind].steps[i / 2], f.kind, english);
+            item(DisplayNumber(f.read(s), f.kind, english) + (i % 2 ? "    + " : "    - ") + delta, Edit, Step + i, index);
         }
-        item("恢复此项默认值", Edit, Restore, index);
+        item(tr("恢复此项默认值", "Reset to default"), Edit, Restore, index);
         break;
     }
     default: break;
     }
     if (auto child = LayerSubpage(page); child != Root) {
         sub(child);
-        item(page == Overall ? "恢复整体界面默认值" : "恢复本层默认值", page, RestorePage);
+        item(page == Overall ? tr("恢复整体界面默认值", "Reset entire UI") : tr("恢复本层默认值", "Reset layer"),
+             page, RestorePage);
         // The parent is full (seven L4N rows). Keep both reset scopes independent.
-        if (page == Overall) item("恢复渲染与立体模式", Overall, RestoreRendering);
+        if (page == Overall) item(tr("恢复渲染与立体模式", "Reset renderer and depth"), Overall, RestoreRendering);
     } else if (page == Effects)
-        item("恢复特效默认值", page, RestorePage);
+        item(tr("恢复特效默认值", "Reset effects"), page, RestorePage);
     else if (page >= Style && page <= ParticleColor && page != Rendering)
-        item("恢复本页默认值", page, RestorePage);
+        item(tr("恢复本页默认值", "Reset this page"), page, RestorePage);
     text += "}\n";
     return text.c_str();
 }
@@ -466,7 +540,7 @@ const char* __cdecl Select(void* data) {
     auto token = reinterpret_cast<std::uintptr_t>(data);
     unsigned p = (token & 255u), op = (token >> 8) & 255u;
     size_t i = token >> 16;
-    if (!p || p > Edit + 1) return nullptr;
+    if (!p || p > Languages + 1) return nullptr;
     Page page = static_cast<Page>(p - 1);
     auto previous = std::exchange(prompt, UpdatePrompt{});
     if (page == Updates && op >= CheckUpdate && op <= ApplyUpdate) {
@@ -478,7 +552,7 @@ const char* __cdecl Select(void* data) {
             if (allowed && previous.deadline > GetTickCount64() && i == promptId &&
                 previous.generation == update.generation)
                 update = ReadUpdate(previous.action, previous.generation);
-            else update.status = "确认已失效，请重新选择";
+            else update.status = EnglishActive() ? "Confirmation expired. Try again." : "确认已失效，请重新选择";
         } else if (op != CheckUpdate && allowed && promptId < UINT16_MAX) {
             ++promptId;
             prompt = {install ? UpdateAction::Install : UpdateAction::Rollback,
@@ -509,6 +583,8 @@ const char* __cdecl Select(void* data) {
         s.viewLag = s.viewLag == ViewLag::Sync ? ViewLag::Custom :
                     s.viewLag == ViewLag::Custom ? ViewLag::Off : ViewLag::Sync;
     }
+    else if (op == ChooseLanguage && page == Languages && i <= static_cast<size_t>(Language::English))
+        s.language = static_cast<Language>(i);
     else if (op == ResetKeys && page == Bindings) {
         const Settings defaults;
         s.key = defaults.key;
@@ -549,8 +625,8 @@ const char* __cdecl Select(void* data) {
     } else return nullptr;
     SeparateKeys(s);
     Publish(s);
-    warning = Save(s) ? "" : "（未保存）";
-    return Build(page, s, true, i);
+    warning = Save(s) ? hidden : Caption("（未保存）", " (Not saved)");
+    return Build(op == ChooseLanguage ? Root : page, s, true, i);
 }
 
 } // namespace
@@ -569,7 +645,7 @@ Settings GetSettings() {
 }
 
 const char* Menu(bool title) {
-    if (title) return titles[Root];
+    if (title) return titles[Root].get(EnglishActive());
     std::lock_guard lock(menuLock);
     prompt = {};
     CancelMenuKey();

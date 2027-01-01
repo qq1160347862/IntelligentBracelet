@@ -5,7 +5,7 @@ constexpr auto failPromote = L"IB_LAB_FAIL_PROMOTE";
 
 void Install(const Game& game) {
     Session session(game);
-    session.ExpectBuild("1500003");
+    session.ExpectBuild("1501003");
     auto automatic = session.Page();
     Require(automatic.find("安装更新") != automatic.npos, "no cached automatic check " + automatic);
     game.ExpectClean();
@@ -14,8 +14,28 @@ void Install(const Game& game) {
     auto installed = Click(prompt, "确认安装");
     Require(Read(game.dll) == Read(game.next) && Read(game.old) == Read(game.original) &&
             fs::exists(game.pending) && !fs::exists(game.staging), "install while loaded " + installed);
-    session.ExpectBuild("1500003");
+    session.ExpectBuild("1501003");
     Require(Read(game.ini) == game.settings, "installation changed preferences");
+}
+
+void TestLanguageSwitch() {
+    Game game;
+    Session session(game);
+    Require(session.Page().find("签名已验证，可安装") != std::string::npos, "cached Chinese offer");
+    auto root = [&] { return std::string(session.plugin->RequestHudMenu(false)); };
+    auto select = Click(root(), "语言 / Language");
+    // If changing languages re-checked the workshop, the offer would be lost.
+    fs::remove(game.package);
+    Click(select, "English");
+    auto page = Click(Click(root(), "Diagnostics & Reset"), "Version & Updates");
+    Require(page.find("Signature verified. Ready to install") != page.npos &&
+            page.find("Install update") != page.npos && page.find("签名") == page.npos,
+            "cached English offer " + page);
+    auto missing = Click(page, "Check for updates");
+    Require(missing.find("Workshop package not found") != missing.npos &&
+            missing.find("Install update") == missing.npos, "English check result " + missing);
+    Click(Click(root(), "Language / 语言"), "中文");
+    Require(session.Page().find("未找到订阅包") != std::string::npos, "relocalized failure");
 }
 
 void TestRestart() {
@@ -23,16 +43,16 @@ void TestRestart() {
     Install(game);
     {
         Session session(game);
-        session.ExpectBuild("1500004");
+        session.ExpectBuild("1501004");
         Require(fs::exists(game.good) && !fs::exists(game.trying) && !fs::exists(game.pending),
                 "device creation did not commit a healthy start");
         auto prompt = Click(session.Page(), "回滚上一版");
         Require(Read(game.dll) == Read(game.next), "rollback before confirmation");
         Click(prompt, "确认回滚");
         game.ExpectOriginal();
-        session.ExpectBuild("1500004");
+        session.ExpectBuild("1501004");
     }
-    Session(game).ExpectBuild("1500003");
+    Session(game).ExpectBuild("1501003");
     game.ExpectOriginal();
 }
 
@@ -41,14 +61,14 @@ void TestFailedStart() {
     Install(game);
     {
         Session first(game, false);
-        first.ExpectBuild("1500004");
+        first.ExpectBuild("1501004");
         Require(fs::exists(game.trying) && !fs::exists(game.pending), "missing start attempt marker");
     }
     {
         Session recovery(game);
         game.ExpectOriginal();
     }
-    Session(game).ExpectBuild("1500003");
+    Session(game).ExpectBuild("1501003");
     game.ExpectOriginal();
 }
 
@@ -99,7 +119,7 @@ void TestFileConflicts() {
 void TestShippingBuild() {
     Game game(true, fs::absolute("build/IntelligentBracelet.dll"));
     Session session(game);
-    session.ExpectBuild("1500003");
+    session.ExpectBuild("1501003");
     auto page = session.Page();
     for (int pass = 0; pass < 2; ++pass) {
         if (pass) page = Click(page, "检查更新");
@@ -164,6 +184,7 @@ int wmain(int argc, wchar_t** argv) {
         Require(argc == 1, "unexpected arguments");
         SetEnvironmentVariableW(failPromote, nullptr);
         TestShippingBuild();
+        TestLanguageSwitch();
         TestRestart();
         TestFailedStart();
         TestPackages();

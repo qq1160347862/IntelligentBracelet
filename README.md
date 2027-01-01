@@ -2,7 +2,7 @@
 
 《求生之路 2》第一人称战术手环，适用于 Windows 版游戏和 L4N v2 插件接口。持枪时，左腕显示生命环、弹药和随身物品。抬腕后可以查看详细状态、方向和队友信息。
 
-**1.5.0 正式版 · #1500003**　新增签名更新与上一版回滚。使用 1.4.1 或更早版本的玩家需要先手动升级一次。
+**1.5.1 · #1501003**　正式版支持中英文切换，首次使用自动跟随游戏语言。更新提示默认显示 30 秒，可自行调整。使用 1.4.1 或更早版本的玩家需要先手动升级一次。
 
 GitHub 仅公开源码、着色器、构建工具、测试和文档，不提供 DLL、安装包或游戏素材。自行编译请看[从源码构建](#从源码构建)。
 
@@ -19,7 +19,23 @@ GitHub 仅公开源码、着色器、构建工具、测试和文档，不提供 
 Left 4 Dead 2\bin\neko\plugins\IntelligentBracelet.dll
 ```
 
-启动游戏，打开 **L4N → 插件 → 智能手环 IntelligentBracelet → 诊断与重置 → 版本与更新**，确认当前版本为 `1.5.0  #1500003`。DLL 已包含图标、字形和检视动作，无需另装 GMod、VManip 或更新程序。
+启动游戏，打开 **L4N → 插件 → 智能手环 IntelligentBracelet → 诊断与重置 → 版本与更新**，确认当前版本显示 `1.5.1  #1501003`。DLL 已包含图标、字形和检视动作，无需另装 GMod、VManip 或更新程序。
+
+## 语言与更新提示
+
+首次使用或从旧版升级时，手环默认跟随游戏的 `cl_language`。简体、繁体中文游戏均使用现有中文文案，其他游戏语言使用英文。游戏语言暂不可读时保留最近一次识别结果，尚无结果时先显示中文。
+
+| 设置 | 中文菜单 | English menu |
+| --- | --- | --- |
+| 语言 | 主页第 6 项「语言 / Language」 | Main menu → 6. Language / 语言 |
+| 更新提示时长 | 诊断与重置 → 版本与更新 → 更新提示时长 | Diagnostics & Reset → Version & Updates → Update tip duration |
+| 动态提示 | 外观与颜色 → 动态提示 | Appearance & Colors → Notifications |
+
+选择 **中文** 或 **English** 后会回到对应语言的手环主页，更新状态和已经显示的手环提示也会切换。选择 **跟随游戏**（Match game）可恢复自动识别。语言偏好保存在手环自己的 INI，玩家姓名和自定义按键不变。
+
+发现新版本、需要重启和更新异常的提示默认显示 **30 秒**，可设为 **5–120 秒**，每次可增减 1、5 或 30 秒。较新的更新状态覆盖前一条。调整提示时长不会改变战斗提示，也不会改变安装与回滚的确认期限。
+
+**English**　The bracelet follows the game language by default. Select **English** or **中文** to override it, or **Match game** to switch back. Update notices last 30 seconds by default. You can set them to 5–120 seconds without changing the time allowed to confirm installation or rollback.
 
 ## 更新与回滚
 
@@ -50,7 +66,7 @@ Left 4 Dead 2\bin\neko\plugins\IntelligentBracelet.dll
 
 - **个人详情** 显示实血、临时生命值、弹匣与备弹、特殊弹药、投掷物、医疗和药品栏，以及着火、胆汁等状态。
 - **队友页** 显示圆形头像、生命环、名称和物品。倒地时头像上闪烁白色心电波形，红环显示剩余倒地生命值。死亡时头像变暗，显示常亮的心跳归零线和灰色空环，复活后恢复正常。支持普通替换模型和 L4Ns 头像，材质不可用时显示占位头像。没有其他幸存者时显示失联页。
-- **动态提示** 同时最多显示五条。踩入 spitter 酸液会出现一条 WARNING，连续伤害会刷新同一条提示，最后一次收到伤害事件后 2 秒消失。提示保留中文句式，特感名用小写英文，例如「你击杀了tank」「你惊动了witch」和「靠近witch时关掉手电」。小贴士可单独关闭。
+- **动态提示** 同时最多显示五条。踩入 spitter 酸液会出现一条 WARNING，连续伤害会刷新同一条提示，最后一次收到伤害事件后 2 秒消失。中文模式保留「你击杀了tank」「你惊动了witch」等原有句式。英文模式同步切换警告、物品使用、击杀、更新和小贴士文案。小贴士可单独关闭。
 - **渲染与分层** 可整体或分层调整位置、旋转和缩放。默认启用立体模式和 RmlUi + HLSL 质量渲染，也可选择兼容模式。质量管线初始化失败时自动回退，保留原有偏好。扫描线、粒子场等全息效果需要质量模式。
 
 手环跟随左腕。部分替换武器的持枪姿势较低，常态弹药数字可能随手腕移出画面。可以抬腕查看，或在 **渲染与分层 → 详细信息** 调整位置。
@@ -83,13 +99,15 @@ $game = 'D:\SteamLibrary\steamapps\common\Left 4 Dead 2'
 .\build.ps1 -Test -GameDir $game
 ```
 
-编译结果位于 `dist\1.5.0\IntelligentBracelet.dll`。若同目录已有签名安装包，普通构建改写到 `dist\1.5.0-local\`，以保留与签名包匹配的 DLL。构建脚本不会启动游戏或安装插件。无可用 D3D9 设备时可追加 `-SkipGpu`，此时不会验证 GPU 渲染。首次构建完成后，日常编译可直接运行 `.\build.ps1`。更多检查和已知限制见[测试记录](VALIDATION.md)。
+编译结果位于 `dist\1.5.1\IntelligentBracelet.dll`。若同目录已有签名安装包，普通构建改写到 `dist\1.5.1-local\`，以保留与签名包匹配的 DLL。构建脚本不会启动游戏或安装插件。无可用 D3D9 设备时可追加 `-SkipGpu`，此时不会验证 GPU 渲染。首次构建完成后，日常编译可直接运行 `.\build.ps1`。更多检查和已知限制见[测试记录](VALIDATION.md)。
+
+新增或修改玩家可见文案时，同一项改动应同时交付中英文。菜单标签与更新状态在源码中成对声明。手环提示在 `tools/tip_art.py` 按 `src/tip_types.h` 顺序维护，构建时检查双语条目、字符支持和英文布局。请同时验证质量模式和兼容模式。
 
 ### 签名与打包
 
 普通编译和测试无需正式签名私钥。`-Test` 包含[隔离更新测试](VALIDATION.md#隔离更新测试)，也可单独运行 `.\build.ps1 -UpdateLab`。测试密钥、模拟包和专用 DLL 仅用于本地验证，不能用作正式更新。
 
-维护者在持有原签名私钥的 Windows 账户下运行 `.\build.ps1 -ReleasePackage`。此参数自动启用 `-Test`，生成 `dist\1.5.0\IntelligentBracelet.vpk`。包内只有 `bin/neko/plugins/IntelligentBracelet.dll`，签名和清单位于 ZIP 注释中。重新打包可能导致校验失败。
+维护者在持有原签名私钥的 Windows 账户下运行 `.\build.ps1 -ReleasePackage`。此参数自动启用 `-Test`，生成 `dist\<版本号>\IntelligentBracelet.vpk`。包内只有 `bin/neko/plugins/IntelligentBracelet.dll`，签名和清单位于 ZIP 注释中。重新打包可能导致校验失败。
 
 `src/update_public_key.inc` 只包含正式公钥。私钥由当前 Windows 用户的 DPAPI 保护，保存在本机 `.signing/IntelligentBracelet.p256.dpapi`，不进仓库。新机器缺少原私钥时不能签发既有插件信任的更新，构建脚本不会自动生成替代密钥。
 

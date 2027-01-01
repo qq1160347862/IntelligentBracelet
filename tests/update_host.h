@@ -144,7 +144,7 @@ struct Session {
     }
     void ExpectBuild(const char* id) const {
         auto page = Page();
-        Require(page.find(std::string("当前版本   1.5.0  #") + id) != page.npos, "wrong running DLL " + page);
+        Require(page.find(std::string("当前版本   1.5.1  #") + id) != page.npos, "wrong running DLL " + page);
     }
     std::string Prompt() const {
         return Click(Click(Page(), "检查更新"), "安装更新");
@@ -197,7 +197,7 @@ int HostMain(const wchar_t* mode) {
     if (!std::wcscmp(mode, L"--integrity")) expected = "内容校验失败";
     Require(expected != nullptr, "unknown test host mode");
     Session session(dir / "bin/neko/plugins" / dllName);
-    session.ExpectBuild("1500003");
+    session.ExpectBuild("1501003");
     auto page = session.Page();
     for (int pass = 0; pass < 2; ++pass) {
         if (pass) page = Click(page, "检查更新");

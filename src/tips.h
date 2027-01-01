@@ -22,6 +22,9 @@ class Tips {
     Tip lastInfo=Tip::Count;
 
     static bool info(Tip t) {return t>=Tip::StayClose && t<=Tip::Alarm;}
+    static bool updateNotice(Tip t) {
+        return t==Tip::UpdateFound || t==Tip::Restart || t==Tip::UpdateError;
+    }
     static double duration(Tip t) {
         if(info(t)) return 5.5;
         if(t==Tip::Tongue) return 4;
@@ -38,6 +41,19 @@ class Tips {
             // A hint may finish early to make room for a real alert.
             for(int i=0;i<count;++i)
                 if(info(live[i].type)) live[i].end=std::min(live[i].end,now+leave);
+        }
+        // Keep a single, current update card. In particular, installation
+        // must supersede the longer-lived "update available" notification.
+        if(updateNotice(type)) {
+            for(int i=0;i<count;++i) if(updateNotice(live[i].type)) {
+                live[i].type=type;
+                live[i].start=now;
+                return;
+            }
+            for(int i=0;i<pending;++i) if(updateNotice(queue[i])) {
+                queue[i]=type;
+                return;
+            }
         }
         if(type<=Tip::Acid) {
             for(int i=0;i<count;++i) if(live[i].type==type) {
@@ -133,6 +149,7 @@ public:
             if(a.type==Tip::Fire) a.end=f.player.onFire?now+2:fireEnd;
             if(a.type==Tip::Bile) a.end=(hazards&4u)?now+2:bileEnd;
             if(a.type==Tip::Acid) a.end=f.player.alerts.acidUntil;
+            if(updateNotice(a.type)) a.end=a.start+f.settings.updateTipSeconds;
             if(a.type==Tip::Rescue || a.type==Tip::Witch)
                 a.end=(hazards&(1u<<unsigned(a.type)))?now+1:std::min(a.end,now+leave);
             if(info(a.type) && !f.settings.infoTips) a.end=std::min(a.end,now+leave);
@@ -171,7 +188,7 @@ public:
                     const int below=count-1-above;
                     row=above<=below?-float(above+1):float(below+1);
                 }
-                double expiry=now+duration(type);
+                double expiry=now+(updateNotice(type)?f.settings.updateTipSeconds:duration(type));
                 if(type==Tip::Bile && !(hazards&4u)) expiry=bileEnd;
                 if(type==Tip::Acid) expiry=f.player.alerts.acidUntil;
                 live[count++]={type,now,expiry,now,row,row,slot};

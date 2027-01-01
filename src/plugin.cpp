@@ -154,11 +154,17 @@ void __fastcall OnShutdown(void* self,void* edx) {
     if(self==game.baseClient) shutdown(true);
     original(self,edx);
 }
+void refreshLanguage() {
+    if(stopping) return;
+    if(!game.vstdlib) game.vstdlib=GetModuleHandleW(L"vstdlib.dll");
+    if(!game.cvars) game.cvars=query(game.vstdlib,"VEngineCvar007");
+    RefreshGameLanguage(game.cvars);
+}
 void connect() {
     if(stopping) return;
     if(!game.engine) game.engine=GetModuleHandleW(L"engine.dll");
     if(!game.client) game.client=GetModuleHandleW(L"client.dll");
-    if(!game.vstdlib) game.vstdlib=GetModuleHandleW(L"vstdlib.dll");
+    refreshLanguage();
     if(!game.api) game.api=query(game.engine,"VEngineClient013");
     if(!game.events) game.events=query(game.engine,"GAMEEVENTSMANAGER002");
     if(!game.model) game.model=query(game.engine,"VEngineModel016");
@@ -174,7 +180,6 @@ void connect() {
         hooks.endLevel.attach(game.baseClient,6,reinterpret_cast<void*>(&OnLevelShutdown));
     if(hooks.shutdownClient.address && !hooks.keyEvent.address)
         hooks.keyEvent.attach(game.baseClient,19,reinterpret_cast<void*>(&OnKeyEvent));
-    if(!game.cvars) game.cvars=query(game.vstdlib,"VEngineCvar007");
     // A later plugin can clone the table and retain our callback as its
     // predecessor. Attaching over that clone would make a two-plugin cycle.
     if(!hooks.drawModel.address && game.model && game.api && game.entities)
@@ -239,6 +244,7 @@ public:
     }
     const char* RequestHudMenu(bool title) override {
         if(!title && !hooks.drawModel.address) connect();
+        else refreshLanguage();
         return Menu(title);
     }
 };
