@@ -238,8 +238,8 @@ quality.write(out/'quality.bin')
 resources = ['101 RCDATA "build\\\\atlas.bin"', '102 RCDATA "build\\\\quality.bin"']
 resources.append(r'''
 1 VERSIONINFO
-FILEVERSION 1,5,2,2
-PRODUCTVERSION 1,5,2,2
+FILEVERSION 1,5,3,2
+PRODUCTVERSION 1,5,3,2
 FILEFLAGS 0
 FILETYPE 2
 BEGIN
@@ -248,8 +248,8 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "Intelligent Bracelet for L4N\0"
-   VALUE "FileVersion", "1.5.2\0"
-   VALUE "ProductVersion", "1.5.2\0"
+   VALUE "FileVersion", "1.5.3\0"
+   VALUE "ProductVersion", "1.5.3\0"
    VALUE "OriginalFilename", "IntelligentBracelet.dll\0"
    VALUE "ProductName", "IntelligentBracelet\0"
   END
@@ -261,10 +261,10 @@ BEGIN
 END
 ''')
 portraits.bake(out/'portraits.bin')
-for build in (1502002, 1502003):
-    (out/f'identity-{build}.bin').write_bytes(f'IBUP/1\n{build}\n1.5.2\n'.encode('ascii'))
-resources.extend(['#ifdef IB_LAB_NEXT', '104 RCDATA "build\\\\identity-1502003.bin"',
-                  '#else', '104 RCDATA "build\\\\identity-1502002.bin"', '#endif'])
+for build in (1503002, 1503003):
+    (out/f'identity-{build}.bin').write_bytes(f'IBUP/1\n{build}\n1.5.3\n'.encode('ascii'))
+resources.extend(['#ifdef IB_LAB_NEXT', '104 RCDATA "build\\\\identity-1503003.bin"',
+                  '#else', '104 RCDATA "build\\\\identity-1503002.bin"', '#endif'])
 # Preserve the notices when a local installation contains only the DLL.
 licenses = ('LICENSE', 'vendor/RmlUi/LICENSE.txt',
             'vendor/RmlUi/Include/RmlUi/Core/Containers/LICENSE.txt')

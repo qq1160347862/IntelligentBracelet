@@ -161,7 +161,7 @@ try {
                 @($labUnits | ForEach-Object { "$dir\$_.obj" }) + $common + $layout + $libs)
         }
         Invoke-BuildStep python.exe @('-B','tools\update_package.py','pack','--dll',"$lab\next\$dllName",
-            '--version','1.5.2','--build','1502003','--out',"$lab\next.zip")
+            '--version','1.5.3','--build','1503003','--out',"$lab\next.zip")
         Invoke-BraceletTest update
     }
     if ($Test) {
@@ -191,7 +191,7 @@ try {
     # Publish only after all requested checks pass. A bad version resource
     # must never redirect a dev build into the maintenance / previous folder.
     $version = (Get-Item -LiteralPath $stagedDll).VersionInfo.ProductVersion
-    if ($version -cne '1.5.2') { throw "Unexpected build version: $version" }
+    if ($version -cne '1.5.3') { throw "Unexpected build version: $version" }
     if ($ReleasePackage) {
         $signedZip = 'build\release\IntelligentBracelet.zip'
         Invoke-BuildStep link.exe (@('/NOLOGO','/MACHINE:X86','/MANIFEST:EMBED',
@@ -208,7 +208,7 @@ try {
     New-Item -ItemType Directory -Force -Path $publishDir, "$publishDir\sdk", "$publishDir\licenses" | Out-Null
     Copy-Item -LiteralPath 'tools\AddBraceletKey.ps1' -Destination $publishDir -Force
     Copy-Item -LiteralPath 'LICENSE' -Destination $publishDir -Force
-    foreach ($doc in 'README.md','VALIDATION.md') {
+    foreach ($doc in 'README.md','VALIDATION.md','CHANGELOG.md') {
         $content = Get-Content -LiteralPath $doc -Raw -Encoding UTF8
         $content = $content.Replace('](vendor/RmlUi/LICENSE.txt)', '](licenses/RmlUi.txt)')
         $content = $content.Replace('](vendor/RmlUi/Include/RmlUi/Core/Containers/LICENSE.txt)', '](licenses/RmlUi-Containers.txt)')

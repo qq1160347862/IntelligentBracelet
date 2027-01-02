@@ -5,7 +5,7 @@ constexpr auto failPromote = L"IB_LAB_FAIL_PROMOTE";
 
 void Install(const Game& game) {
     Session session(game);
-    session.ExpectBuild("1502002");
+    session.ExpectBuild("1503002");
     auto automatic = session.Page();
     Require(automatic.find("安装更新") != automatic.npos, "no cached automatic check " + automatic);
     game.ExpectClean();
@@ -14,7 +14,7 @@ void Install(const Game& game) {
     auto installed = Click(prompt, "确认安装");
     Require(Read(game.dll) == Read(game.next) && Read(game.old) == Read(game.original) &&
             fs::exists(game.pending) && !fs::exists(game.staging), "install while loaded " + installed);
-    session.ExpectBuild("1502002");
+    session.ExpectBuild("1503002");
     Require(Read(game.ini) == game.settings, "installation changed preferences");
 }
 
@@ -43,16 +43,16 @@ void TestRestart() {
     Install(game);
     {
         Session session(game);
-        session.ExpectBuild("1502003");
+        session.ExpectBuild("1503003");
         Require(fs::exists(game.good) && !fs::exists(game.trying) && !fs::exists(game.pending),
                 "device creation did not commit a healthy start");
         auto prompt = Click(session.Page(), "回滚上一版");
         Require(Read(game.dll) == Read(game.next), "rollback before confirmation");
         Click(prompt, "确认回滚");
         game.ExpectOriginal();
-        session.ExpectBuild("1502003");
+        session.ExpectBuild("1503003");
     }
-    Session(game).ExpectBuild("1502002");
+    Session(game).ExpectBuild("1503002");
     game.ExpectOriginal();
 }
 
@@ -61,14 +61,14 @@ void TestFailedStart() {
     Install(game);
     {
         Session first(game, false);
-        first.ExpectBuild("1502003");
+        first.ExpectBuild("1503003");
         Require(fs::exists(game.trying) && !fs::exists(game.pending), "missing start attempt marker");
     }
     {
         Session recovery(game);
         game.ExpectOriginal();
     }
-    Session(game).ExpectBuild("1502002");
+    Session(game).ExpectBuild("1503002");
     game.ExpectOriginal();
 }
 
@@ -119,7 +119,7 @@ void TestFileConflicts() {
 void TestShippingBuild() {
     Game game(true, fs::absolute("build/IntelligentBracelet.dll"));
     Session session(game);
-    session.ExpectBuild("1502002");
+    session.ExpectBuild("1503002");
     auto page = session.Page();
     for (int pass = 0; pass < 2; ++pass) {
         if (pass) page = Click(page, "检查更新");

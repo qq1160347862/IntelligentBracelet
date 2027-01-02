@@ -122,11 +122,11 @@ void SeparateKeys(Settings& s) {
     if (s.teamKey == s.key) s.teamKey = s.key == VK_XBUTTON1 ? VK_XBUTTON2 : VK_XBUTTON1;
 }
 
-enum Kind { Switch, Pipeline, Mode, LagMode, KeyCode, Channel, Angle, SignedAngle, Shift, Scale,
+enum Kind { Switch, Pipeline, Mode, LagMode, BoneMode, KeyCode, Channel, Angle, SignedAngle, Shift, Scale,
             Intensity, ParticleScale, Speed, ScanMultiplier, LagSeconds, TipSeconds, LanguageChoice };
 struct Limits { float low, high, steps[3]; int decimals; };
 constexpr Limits limits[] = {
-    {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 2, {}, 0}, {1, 254, {}, 0},
+    {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 1, {}, 0}, {0, 2, {}, 0}, {0, 2, {}, 0}, {1, 254, {}, 0},
     {0, 255, {1, 10, 50}, 0},
     {0, 360, {1, 10, 90}, 0}, {-180, 180, {1, 10, 90}, 0},
     {-10, 10, {.01f, .1f, 1}, 2}, {0, 10, {.01f, .1f, 1}, 2},
@@ -145,13 +145,14 @@ struct Field {
     float (*read)(const Settings&);
     void (*write)(Settings&, float);
 
-    void assign(Settings& s, float v) const {
+    bool assign(Settings& s, float v) const {
         const auto& lim = limits[kind];
-        if (!std::isfinite(v) || (kind == KeyCode && (v < 1 || v > 254))) return;
-        if ((kind == LagMode || kind == LanguageChoice) &&
-            (v < lim.low || v > lim.high || v != std::round(v))) return;
+        if (!std::isfinite(v) || (kind == KeyCode && (v < 1 || v > 254))) return false;
+        if ((kind == LagMode || kind == BoneMode || kind == LanguageChoice) &&
+            (v < lim.low || v > lim.high || v != std::round(v))) return false;
         v = std::clamp(v, lim.low, lim.high);
         write(s, lim.decimals ? std::round(v * 100) / 100 : std::round(v));
+        return true;
     }
 };
 #define BIND(page, kind, key, label, member) \
@@ -231,7 +232,7 @@ constexpr Field fields[] = {
     BIND(CheckPose, Shift, checkX, Caption("检视位置 X", "Inspect position X"), checkPos.x),
     BIND(CheckPose, Shift, checkY, Caption("检视位置 Y", "Inspect position Y"), checkPos.y),
     BIND(CheckPose, Shift, checkZ, Caption("检视位置 Z", "Inspect position Z"), checkPos.z),
-    BIND(CheckPose, Switch, legacyBoneOffsets, Caption("使用旧版骨距算法", "Use legacy bone offsets"), legacyBoneOffsets),
+    BIND(CheckPose, BoneMode, boneOffsetMode, Caption("骨距算法", "Bone offsets"), boneOffsetMode),
     BIND(InspectMotion, Switch, inspectBob, Caption("走动晃动", "Walk bob"), inspectBob),
     BIND(InspectMotion, LagMode, viewLag, Caption("随视角滞后时间", "View lag"), viewLag),
     BIND(InspectMotion, LagSeconds, viewLagTime, Caption("自定义滞后时间", "Custom lag"), viewLagTime),
@@ -296,6 +297,7 @@ bool Load(Settings& s) {
     if (!ok || bytes == data.size()) return false;
     // Classic colors always used unprefixed keys. Ignore old theme overrides.
     bool legacy = true, hasInspectKey = false;
+    bool forceLegacyOffsets = false, hasBoneMode = false;
     std::string_view rest(data.data(), bytes);
     while (!rest.empty()) {
         const auto end = rest.find('\n');
@@ -308,14 +310,21 @@ bool Load(Settings& s) {
         float n = 0;
         auto parsed = std::from_chars(val.data(), val.data() + val.size(), n);
         if (parsed.ec != std::errc{} || parsed.ptr != val.data() + val.size()) continue;
+        if (key == "legacyBoneOffsets") {
+            forceLegacyOffsets = n == 1;
+            continue;
+        }
         for (const auto& f : fields) {
             if (key != f.key) continue;
-            f.assign(s, n);
+            const bool assigned = f.assign(s, n);
+            if (f.kind == BoneMode && assigned) hasBoneMode = true;
             if (f.kind == ScanMultiplier) legacy = false;
             if (f.page == Keys && n >= 1 && n <= 254) hasInspectKey = true;
             break;
         }
     }
+    // Preserve an explicit 1.5.2 opt-out. The old default now selects Auto.
+    if (!hasBoneMode && forceLegacyOffsets) s.boneOffsetMode = BoneOffsets::Legacy;
     // A partial INI can have a custom team key but no inspection key.
     if (!hasInspectKey && s.key == s.teamKey) s.key = Settings{}.teamKey;
     // Older builds wrote every default on first run. Upgrade only the old
@@ -420,6 +429,9 @@ const char* Build(Page page, const Settings& s, bool refresh, size_t index = 0,
         else if (f.kind == LagMode)
             item(label + (s.viewLag == ViewLag::Sync ? tr("   同步 L4N", "   Sync with L4N") :
                           s.viewLag == ViewLag::Custom ? tr("   自定义", "   Custom") : tr("   关闭", "   Off")), page, Flip, i);
+        else if (f.kind == BoneMode)
+            item(label + (s.boneOffsetMode == BoneOffsets::Legacy ? tr("   强制旧版", "   Force legacy") :
+                          s.boneOffsetMode == BoneOffsets::Runtime ? tr("   强制新版", "   Force runtime") : tr("   自动选择", "   Auto")), page, Flip, i);
         else if (f.kind == LagSeconds) {
             if (s.viewLag == ViewLag::Custom)
                 item(label + "   " + DisplayNumber(f.read(s), f.kind, english), Edit, Open, i);
@@ -584,6 +596,9 @@ const char* __cdecl Select(void* data) {
         s.viewLag = s.viewLag == ViewLag::Sync ? ViewLag::Custom :
                     s.viewLag == ViewLag::Custom ? ViewLag::Off : ViewLag::Sync;
     }
+    else if (op == Flip && page == f.page && f.kind == BoneMode)
+        s.boneOffsetMode = s.boneOffsetMode == BoneOffsets::Auto ? BoneOffsets::Legacy :
+                           s.boneOffsetMode == BoneOffsets::Legacy ? BoneOffsets::Runtime : BoneOffsets::Auto;
     else if (op == ChooseLanguage && page == Languages && i <= static_cast<size_t>(Language::English))
         s.language = static_cast<Language>(i);
     else if (op == ResetKeys && page == Bindings) {

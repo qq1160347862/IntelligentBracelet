@@ -2,9 +2,9 @@
 
 《求生之路 2》第一人称战术手环，适用于 Windows 版游戏和 L4N v2 插件接口。持枪时，左腕显示生命环、弹药和随身物品。抬腕后可以查看详细状态、方向和队友信息。
 
-**1.5.2 · #1502002**　检视时默认按游戏中手臂骨骼的实际相对位置计算骨距，修复部分替换手模的手腕错位。可在「检视设置 → 检视位置」切回 1.5.1 的骨距算法。双持手枪伸手取物时，若检测到左枪已收到右手旁，手环会收回，恢复握枪后可以重新检视。
+**1.5.3 · #1503002**　检视默认按手模自动选择骨距算法，也可强制使用 1.5.1 或 1.5.2 的算法。双持手枪伸手取物时，若检测到左枪已收到右手旁，手环仍会收回，恢复握枪后可以重新检视。
 
-**1.5.1 · #1501003**　正式版支持中英文切换，首次使用自动跟随游戏语言。更新提示默认显示 30 秒，可自行调整。使用 1.4.1 或更早版本的玩家需要先手动升级一次。
+可在[开发日志](CHANGELOG.md)中按版本查阅新增功能、设置迁移和兼容性调整。
 
 GitHub 仅公开源码、着色器、构建工具、测试和文档，不提供 DLL、安装包或游戏素材。自行编译请看[从源码构建](#从源码构建)。
 
@@ -21,7 +21,7 @@ GitHub 仅公开源码、着色器、构建工具、测试和文档，不提供 
 Left 4 Dead 2\bin\neko\plugins\IntelligentBracelet.dll
 ```
 
-启动游戏，打开 **L4N → 插件 → 智能手环 IntelligentBracelet → 诊断与重置 → 版本与更新**，确认显示 `1.5.2  #1502002`。DLL 已包含图标、字形和检视动作，无需另装 GMod、VManip 或更新程序。
+启动游戏，打开 **L4N → 插件 → 智能手环 IntelligentBracelet → 诊断与重置 → 版本与更新**，确认显示 `1.5.3  #1503002`。DLL 已包含图标、字形和检视动作，无需另装 GMod、VManip 或更新程序。
 
 ## 语言与更新提示
 
@@ -59,9 +59,17 @@ Left 4 Dead 2\bin\neko\plugins\IntelligentBracelet.dll
 
 在 **编辑按钮** 中重新绑定按键，在 **检视设置** 中切换点按或按住。旧配置的自定义按键和触发方式继续生效。换弹和部分武器动作会让手环收回。
 
-**检视设置 → 检视位置 → 使用旧版骨距算法** 默认关闭。如果某款手模升级后才出现手腕错位，可打开此项，使用 1.5.1 从模型文件读取的静态骨距。切换立即生效，选择保存在手环配置中。若模型文件中的骨距是占位值，建议保持关闭。两种算法共用检视动作、晃动和双枪取物处理。
+**检视设置 → 检视位置 → 骨距算法** 每次点击切换一档，立即生效并保存。三个选项共用检视动作、走动晃动和双枪取物处理。
 
-**Inspection → Inspection Position → Use legacy bone offsets** defaults to **Off**. If a replacement arm model looks worse after upgrading, turn this on to use the static offsets from 1.5.1. The change takes effect immediately and persists across restarts. Leave it off for models with placeholder offsets.
+| 选项 | 计算方式 |
+| --- | --- |
+| 自动选择（默认） | 优先采用手模自带的静态偏移。遇到无效值、重复占位坐标或与绑定姿势明显矛盾的数据时，改用游戏中的骨骼相对位置。 |
+| 强制旧版 | 固定使用 1.5.1 的静态偏移，适合在 1.5.2 才出现袖口拉伸的手模。 |
+| 强制新版 | 固定使用 1.5.2 的运行时偏移，适合静态数据异常、自动选择仍有错位的手模。 |
+
+从 1.5.2 升级时，原先开启「使用旧版骨距算法」会保留为「强制旧版」。关闭或未设置时改用「自动选择」。
+
+**Inspection → Inspection Position → Bone offsets** cycles through **Auto** (default), **Force legacy** (1.5.1 static offsets) and **Force runtime** (1.5.2 in-game offsets). Auto uses static offsets when they are reliable and switches to runtime offsets for invalid, repeated placeholder or inconsistent bind data. Changes apply immediately and persist across restarts. Upgrading with the previous legacy option enabled preserves **Force legacy**. Otherwise the initial setting is **Auto**.
 
 在 **检视设置 → 检视晃动** 中可分别控制走动和转动视角时的左手动作。
 
@@ -105,7 +113,7 @@ $game = 'D:\SteamLibrary\steamapps\common\Left 4 Dead 2'
 .\build.ps1 -Test -GameDir $game
 ```
 
-编译结果位于 `dist\1.5.2\IntelligentBracelet.dll`。若同目录已有签名安装包，普通构建改写到 `dist\1.5.2-local\`，以保留与签名包匹配的 DLL。构建脚本不会启动游戏或安装插件。无可用 D3D9 设备时可追加 `-SkipGpu`，此时不会验证 GPU 渲染。首次构建完成后，日常编译可直接运行 `.\build.ps1`。更多检查和已知限制见[测试记录](VALIDATION.md)。
+编译结果位于 `dist\1.5.3\IntelligentBracelet.dll`。若同目录已有签名安装包，普通构建改写到 `dist\1.5.3-local\`，以保留与签名包匹配的 DLL。构建脚本不会启动游戏或安装插件。无可用 D3D9 设备时可追加 `-SkipGpu`，此时不会验证 GPU 渲染。首次构建完成后，日常编译可直接运行 `.\build.ps1`。更多检查和已知限制见[测试记录](VALIDATION.md)。
 
 新增或修改玩家可见文案时，同一项改动应同时交付中英文。菜单标签与更新状态在源码中成对声明。手环提示在 `tools/tip_art.py` 按 `src/tip_types.h` 顺序维护，构建时检查双语条目、字符支持和英文布局。请同时验证质量模式和兼容模式。
 

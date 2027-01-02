@@ -11,7 +11,7 @@ void TestRelease(const fs::path& package, const fs::path& dll) {
     Package signedImage;
     auto result = ReadPackage(game.package.c_str(), signedImage);
     Require(result == PackageResult::Ok, "production package rejected " + std::to_string(int(result)));
-    Require(signedImage.build == 1502002 && signedImage.version == "1.5.2", "wrong release identity");
+    Require(signedImage.build == 1503002 && signedImage.version == "1.5.3", "wrong release identity");
     Digest digest{};
     const auto expected = Read(dll);
     Require(FileHash(dll.c_str(), digest) && digest == signedImage.digest &&
@@ -51,7 +51,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc == 2) return HostMain(argv[1]);
         Require(argc == 3, "usage: release.exe <package.vpk> <expected.dll>");
         TestRelease(fs::absolute(argv[1]), fs::absolute(argv[2]));
-        std::puts("PASS: 1.5.2 production signature, workshop identity, exact DLL and isolated host checks");
+        std::puts("PASS: 1.5.3 production signature, workshop identity, exact DLL and isolated host checks");
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

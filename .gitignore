@@ -9,6 +9,7 @@ update-private.bin
 !/.gitattributes
 !/LICENSE
 !/README.md
+!/CHANGELOG.md
 !/VALIDATION.md
 !/build.ps1
 !/src/

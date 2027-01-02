@@ -20,6 +20,32 @@ bool sane(const Mat34& m) {
     return std::abs(m.col(0).cross(m.col(1)).dot(m.col(2)))>.05f;
 }
 
+bool usableOffset(Vec v) {
+    float d=v.len2();
+    return d>.01f && d<64*64;
+}
+
+// The MDL also stores model-to-bone transforms for skinning. Only trust a
+// rigid pair with a meaningful separation. Missing matrices in custom MDLs
+// must not turn an otherwise ordinary hand into a runtime-offset rig.
+bool inconsistentBind(const Mat34& parent,const Mat34& child,Vec offset) {
+    auto rigid=[](const Mat34& m) {
+        if(!sane(m)) return false;
+        for(int i=0;i<3;++i) {
+            Vec axis=m.col(i);
+            if(std::abs(axis.len2()-1)>.002f ||
+               std::abs(axis.dot(m.col((i+1)%3)))>.002f) return false;
+        }
+        return true;
+    };
+    if(!rigid(parent) || !rigid(child)) return false;
+    const Vec origin=child.inverse(child.col(3)*-1.f);
+    const Vec rest=parent.rotate(origin)+parent.col(3);
+    // Require a large contradiction (>25% of the rest segment). Small
+    // differences and weapon-specific translations should keep 1.5.1.
+    return usableOffset(rest) && (rest-offset).len2()>.0625f*rest.len2();
+}
+
 // Interpolate rigid rotations on the shortest quaternion arc. A viewmodel may
 // have a reflected basis, so factor its handedness out before interpolation.
 struct Quat { float x,y,z,w; };
@@ -115,6 +141,8 @@ ModelKind modelKind(const char* name,int limit) {
 
 bool Rig::parse(const void* header,const char* drawPath) {
     count=0; upper=fore=ulna=hand=offhand=mainhand=-1; separate=false;
+    preferRuntime=usableBind=false;
+    bindFore=bindHand={};
     if (!header) return false;
     auto data=static_cast<const char*>(header);
     if(load<int>(data,0)!=0x54534449 || load<int>(data,4)<48 || load<int>(data,4)>49) return false;
@@ -156,7 +184,6 @@ bool Rig::parse(const void* header,const char* drawPath) {
         auto& j=joint[i];
         j={short(p),-1};
         const Vec bind=load<Vec>(data,b+32);
-        if (!bind.valid()) return false;
         constexpr char prefix[]="ValveBiped.Bip01_L_";
         if (!_strnicmp(name,prefix,sizeof(prefix)-1)) {
             name+=sizeof(prefix)-1;
@@ -188,6 +215,7 @@ bool Rig::parse(const void* header,const char* drawPath) {
         // Only these two MDL offsets are used by the 1.5.1 solver.
         if(i==fore) bindFore=bind;
         if(i==hand) bindHand=bind;
+        if(!bind.valid() && (kind==ModelKind::Weapon || (i!=fore && i!=hand))) return false;
     }
     if(customGrip) mainhand=-1;
     if(fore<0 && hand<0 && ulna<0 && offhand<0) return false;
@@ -200,6 +228,23 @@ bool Rig::parse(const void* header,const char* drawPath) {
         if(!camera && !(child(ulna,fore) && child(rightUlna,rightFore))) return false;
     }
     separate=kind==ModelKind::Arms || infer;
+    if(separate && upper>=0 && fore>=0 && hand>=0) {
+        // Cached with the parsed model. Never switch policies as the
+        // weapon animation, inspection progress or camera changes.
+        usableBind=usableOffset(bindFore) && usableOffset(bindHand);
+        auto repeats=[&](int i) {
+            return i>=0 && (load<Vec>(data,base+i*stride+32)-bindHand).len2()<1e-8f;
+        };
+        // Equal segment lengths alone are valid. Repeated XYZ on a third
+        // joint is evidence of a placeholder table, even if its values vary
+        // between mods. Do not identify models by filename or checksum.
+        const bool repeated=repeats(fore) && (repeats(upper) || repeats(ulna));
+        auto rest=[&](int i){return load<Mat34>(data,base+i*stride+96);};
+        preferRuntime=!usableBind || repeated ||
+            inconsistentBind(rest(upper),rest(fore),bindFore) ||
+            inconsistentBind(rest(fore),rest(hand),bindHand);
+        if(!usableBind) bindFore=bindHand={};
+    }
     count=n;
     return true;
 }
@@ -266,7 +311,7 @@ bool Rig::moveOffhand(Mat34* bones,const Mat34& before,const Mat34& after) const
 }
 
 bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip,
-                  const Mat34* unblended,bool legacyBoneOffsets) const {
+                  const Mat34* unblended,BoneOffsets mode) const {
     if(!separate || !bones || !(frame>0 && frame<38) || upper<0 || fore<0 || hand<0 ||
        upper>=count || fore>=count || hand>=count || count>maxBones ||
        joint[fore].parent!=upper || joint[hand].parent!=fore || !sane(bones[fore]) ||
@@ -277,6 +322,10 @@ bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip,
     // offsets can be placeholders. Measure before the world-space hold blend
     // so a rotating arm keeps its full length during both transitions.
     const Mat34* src=unblended ? unblended : bones;
+    const bool legacyBoneOffsets=mode==BoneOffsets::Legacy ||
+                                (mode==BoneOffsets::Auto && !preferRuntime);
+    if(legacyBoneOffsets && !usableBind) return false;
+    if(src!=bones && (!sane(src[upper]) || !sane(src[fore]) || !sane(src[hand]))) return false;
     auto localOffset=[&](int p,int i,Vec& offset) {
         Vec delta=src[i].col(3)-src[p].col(3);
         float length2=delta.len2();
@@ -291,8 +340,11 @@ bool Rig::inspect(const View& view, Mat34* bones,float frame,bool keepGrip,
     };
     Vec foreOffset=bindFore,handOffset=bindHand;
     if(!legacyBoneOffsets) {
-        if(src!=bones && (!sane(src[upper]) || !sane(src[fore]) || !sane(src[hand]))) return false;
         if(!localOffset(upper,fore,foreOffset) || !localOffset(fore,hand,handOffset)) return false;
+    } else if(mode==BoneOffsets::Auto) {
+        // A collapsed first draw must not be retained in the pose lock.
+        if(!usableOffset(src[fore].col(3)-src[upper].col(3)) ||
+           !usableOffset(src[hand].col(3)-src[fore].col(3))) return false;
     }
     int k=int(frame);
     float sign=bones[fore].col(0).cross(bones[fore].col(1)).dot(bones[fore].col(2))<0?-1.f:1.f;

@@ -66,7 +66,7 @@ Bones place(const View& v, const Bones& bind, int fore, float sign) {
     return result;
 }
 
-void animation(const Rig& rig, const Bones& bind, float fov) {
+void animation(const Rig& rig, const Bones& bind, float fov, BoneOffsets mode=BoneOffsets::Auto) {
     const View view = camera({-7284.25f, 4079, 455.625f}, {.75f,-.25f,.61f}, fov);
     const Bones normal = place(view, bind, rig.fore, 1), flipped = place(view, bind, rig.fore, -1);
     auto reflect = [&](Vec p) { return p - view.right * (2 * view.right.dot(p)); };
@@ -80,12 +80,13 @@ void animation(const Rig& rig, const Bones& bind, float fov) {
     // No pose adjustment may leak to the engine, right arm or camera.
     for(bool dual:{false,true}) {
         Frame sample{};
+        sample.settings.boneOffsetMode=mode;
         sample.view=view;
         sample.player.dual=dual;
         sample.player.speed=260;
         Inspection inspect;
         Bones source=normal, output=normal, still=normal;
-        CHECK(rig.inspect(view,still.data(),20,dual));
+        CHECK(rig.inspect(view,still.data(),20,dual,nullptr,mode));
         bool visible=false;
         for(int step=0;step<=20;++step) {
             Mat34* data=source.data();
@@ -118,8 +119,8 @@ void animation(const Rig& rig, const Bones& bind, float fov) {
     for (frame = 0; frame <= 38; frame += .5f) {
         Bones a = normal, b = flipped;
         const bool active = frame > 1 && frame < 38;
-        CHECK(rig.inspect(view, a.data(), frame) == active);
-        CHECK(rig.inspect(view, b.data(), frame) == active);
+        CHECK(rig.inspect(view, a.data(), frame, false, nullptr, mode) == active);
+        CHECK(rig.inspect(view, b.data(), frame, false, nullptr, mode) == active);
         for (int i = 0; i < rig.count; ++i) {
             if (!active || !left[i]) {
                 // Right hand, weapon, spine and camera stay bit-for-bit unchanged.
@@ -265,6 +266,7 @@ void mergedArms(const Rig& pistols, const Bones& weapon) {
     for (auto& b : h.bones) b.offset = {1,1,4};
     Rig arms;
     CHECK(arms.parse(&h) && arms.separate);
+    CHECK(arms.preferRuntime && arms.usableBind);
     const Bones rest = {at({3.6683f,4,-4}), at({14.5757f,4,-4}), weapon[pistols.hand],
                         at({21.444f,4,-4}), at({25,6,-3}), weapon[0], weapon[3]};
     animation(arms,rest,54);
@@ -277,11 +279,12 @@ void mergedArms(const Rig& pistols, const Bones& weapon) {
         f.player.dual = dual;
         // Flip the menu preference during a single inspection. The cached
         // rig, hand target and original animation must survive both changes.
-        CHECK(!f.settings.legacyBoneOffsets);
+        CHECK(f.settings.boneOffsetMode==BoneOffsets::Auto);
         Inspection switching;
         Bones first, raw = rest;
-        for (int pass = 0; pass < 3; ++pass) {
-            f.settings.legacyBoneOffsets = pass == 1;
+        for (int pass = 0; pass < 4; ++pass) {
+            f.settings.boneOffsetMode = pass==1 ? BoneOffsets::Legacy :
+                                        pass==2 ? BoneOffsets::Runtime : BoneOffsets::Auto;
             Bones out = rest;
             Mat34* data = raw.data();
             bool visible = false;
@@ -294,7 +297,7 @@ void mergedArms(const Rig& pistols, const Bones& weapon) {
             }
             for (int i : {arms.hand,4,5,6})
                 CHECK(!std::memcmp(&first[i],&out[i],sizeof(Mat34)));
-            if (pass==2) CHECK(!std::memcmp(first.data(),out.data(),out.size()*sizeof(Mat34)));
+            if (pass>=2) CHECK(!std::memcmp(first.data(),out.data(),out.size()*sizeof(Mat34)));
             CHECK(!std::memcmp(raw.data(),rest.data(),raw.size()*sizeof(Mat34)));
         }
         Inspection inspect;
@@ -342,7 +345,7 @@ void mergedArms(const Rig& pistols, const Bones& weapon) {
                 CHECK(inspect.arms.restore(f.view,arms,held.data(),123,arms.upper,inspect.lockWeight));
                 Vec expected = relative(held[arms.fore],held[arms.ulna],3);
                 CHECK(!close(expected,relative(rest[arms.fore],rest[arms.ulna],3)));
-                CHECK(arms.inspect(f.view,held.data(),step,false,inspect.arms.saved,true));
+                CHECK(arms.inspect(f.view,held.data(),step,false,inspect.arms.saved,BoneOffsets::Legacy));
                 CHECK(close(relative(held[arms.fore],held[arms.ulna],3),expected));
             }
             if (!dual) continue;
@@ -495,7 +498,19 @@ void synthetic() {
     Bones custom = bind;
     custom[rig.upper] = at({3.25f,4.3f,-4.5f});
     custom[rig.hand] = at({24.5f,4.4f,-4.2f});
-    animation(rig,custom,54);
+    animation(rig,custom,54,BoneOffsets::Runtime);
+    CHECK(!rig.preferRuntime && rig.usableBind);
+    // An animated weapon can translate the palm even with a correct MDL.
+    // Compare the actual output (including the cuff) with both forced paths.
+    for(bool dual:{false,true}) for(float t:{3.f,20.f,35.f}) {
+        Bones automatic=custom,legacy=custom,runtime=custom;
+        CHECK(rig.inspect(view,automatic.data(),t,dual));
+        CHECK(rig.inspect(view,legacy.data(),t,dual,nullptr,BoneOffsets::Legacy));
+        CHECK(rig.inspect(view,runtime.data(),t,dual,nullptr,BoneOffsets::Runtime));
+        CHECK(!std::memcmp(automatic.data(),legacy.data(),legacy.size()*sizeof(Mat34)));
+        CHECK(!close(automatic[rig.fore].col(3),runtime[rig.fore].col(3)));
+        CHECK(close(automatic[rig.hand].col(3),runtime[rig.hand].col(3)));
+    }
     // The separate arm model must keep its existing finger curl around the left gun.
     Bones grip = bind;
     CHECK(rig.joint[4].track > 2 && rig.inspect(view,grip.data(),20,true));
@@ -553,7 +568,7 @@ void synthetic() {
     b=bind;
     for (auto& bone:b) for(int c=0;c<4;++c) bone.set(c,bone.col(c)*1.25f);
     const Bones scaled=b;
-    CHECK(rig.inspect(view,b.data(),20));
+    CHECK(rig.inspect(view,b.data(),20,false,nullptr,BoneOffsets::Runtime));
     for(int i:{rig.fore,rig.hand,rig.ulna}) {
         const int p=rig.joint[i].parent;
         CHECK(close(b[p].inverse(b[i].col(3)-b[p].col(3)),scaled[i].col(3)-scaled[p].col(3)));
@@ -594,6 +609,33 @@ void synthetic() {
     h = Header{};
     h.bones[3].offset.x = nanValue;
     CHECK(!rig.parse(&h));
+    for(float invalid:{0.f,.01f,100.f,nanValue}) {
+        h=Header{};
+        h.bones[2].offset.x=invalid;
+        CHECK(rig.parse(&h) && rig.preferRuntime && !rig.usableBind);
+        b=bind;
+        CHECK(!rig.inspect(view,b.data(),20,false,nullptr,BoneOffsets::Legacy));
+        CHECK(!std::memcmp(b.data(),bind.data(),b.size()*sizeof(Mat34)));
+        CHECK(rig.inspect(view,b.data(),20));
+    }
+    // Independent inverse bind transforms take precedence over a single
+    // damaged segment. Equal-length segments are valid on their own.
+    h=Header{};
+    h.bones[1].offset=h.bones[2].offset;
+    CHECK(rig.parse(&h) && !rig.preferRuntime);
+    for(int i=0;i<3;++i) {
+        const Mat34 inv=at({float(-10*i),0,0});
+        std::memcpy(reinterpret_cast<char*>(&h.bones[i])+96,&inv,sizeof(inv));
+    }
+    CHECK(rig.parse(&h) && !rig.preferRuntime);
+    h.bones[2].offset={1,3,2};
+    CHECK(rig.parse(&h) && rig.preferRuntime);
+    h.bones[2].offset={10,.01f,.02f};
+    CHECK(rig.parse(&h) && !rig.preferRuntime);
+    for(auto& joint:h.bones) joint.offset={2,-2,6};
+    CHECK(rig.parse(&h) && rig.preferRuntime);
+    h=Header{};
+    CHECK(rig.parse(&h) && !rig.preferRuntime);
     View invalid;
     float m[16]{};
     CHECK(!invalid.init(nullptr) && !invalid.init(m));
@@ -617,6 +659,7 @@ void fixture(const char* name) {
     CHECK(length >= 164 && length <= size);
     Rig rig;
     CHECK(rig.parse(data.data()) && rig.separate);
+    CHECK(rig.usableBind && !rig.preferRuntime);
     CHECK(rig.upper >= 0 && rig.fore >= 0 && rig.ulna >= 0 && rig.hand >= 0);
     const Rig stock=rig;
     std::memset(data.data()+12,0,64);

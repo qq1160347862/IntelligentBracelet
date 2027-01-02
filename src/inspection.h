@@ -87,7 +87,7 @@ struct Inspection {
                 unblended=arms.saved;
             if(f.player.dual && rig.hand>=0) before=pose[rig.hand];
             const auto target=sway.target(f,now,lag);
-            if(rig.inspect(target,pose,sample,f.player.dual,unblended,f.settings.legacyBoneOffsets)) {
+            if(rig.inspect(target,pose,sample,f.player.dual,unblended,f.settings.boneOffsetMode)) {
                 visible=f.wrist.locate(rig,pose,f.view);
                 if(f.player.dual) {after=pose[rig.hand]; movingGun=true;}
                 bones=pose;

@@ -154,29 +154,48 @@ void TestBoneOffsets() {
     using namespace ib;
     Sample ini;
     SetSettingsPath(ini.path.c_str());
-    Require(!GetSettings().legacyBoneOffsets && ini.Read().find("legacyBoneOffsets=0\r\n") != std::string::npos,
-            "new installations use runtime bone offsets");
+    Require(GetSettings().boneOffsetMode == BoneOffsets::Auto && ini.Read().find("boneOffsetMode=0\r\n") != std::string::npos,
+            "new installations use automatic bone offsets");
     const std::string oldIni = "[Bracelet]\ncheckX=0.50\ninspectBob=0\n";
-    ini.Write(oldIni);
-    SetSettingsPath(ini.path.c_str());
+    auto load = [&](const std::string& extra, int expected) {
+        ini.Write(oldIni + extra);
+        SetSettingsPath(ini.path.c_str());
+        Require(GetSettings().boneOffsetMode == static_cast<BoneOffsets>(expected) && ini.Read() == oldIni + extra,
+                "bone offset migration and validation leave the INI untouched");
+    };
+    load("", 0);
+    load("legacyBoneOffsets=1\n", 1);
+    load("legacyBoneOffsets=1\nboneOffsetMode=2\n", 2);
+    load("boneOffsetMode=0\nlegacyBoneOffsets=1\n", 0);
+    for (auto value : {"-1", "1.5", "3", "nan", "invalid"}) {
+        load(std::string("boneOffsetMode=") + value + "\n", 0);
+        load(std::string("legacyBoneOffsets=1\nboneOffsetMode=") + value + "\n", 1);
+    }
+    load("legacyBoneOffsets=0\n", 0);
     auto position = Click(Click(Menu(false), "检视设置"), "检视位置");
-    Require(!GetSettings().legacyBoneOffsets && ini.Read() == oldIni, "upgrades keep existing INI untouched");
-    position = Click(position, "使用旧版骨距算法   关", true);
-    Require(position.find("使用旧版骨距算法   开") != position.npos && GetSettings().legacyBoneOffsets &&
-            ini.Read().find("legacyBoneOffsets=1\r\n") != std::string::npos, "legacy offsets enabled and saved");
+    position = Click(position, "骨距算法   自动选择", true);
+    auto saved = ini.Read();
+    Require(GetSettings().boneOffsetMode == BoneOffsets::Legacy && saved.find("boneOffsetMode=1\r\n") != saved.npos &&
+            saved.find("legacyBoneOffsets") == saved.npos, "only the new bone mode is saved");
     SetSettingsPath(ini.path.c_str());
-    Require(GetSettings().legacyBoneOffsets, "legacy offsets persisted");
+    Require(GetSettings().boneOffsetMode == BoneOffsets::Legacy, "legacy offsets persisted");
+    position = Click(position, "骨距算法   强制旧版", true);
+    Require(position.find("骨距算法   强制新版") != position.npos, "Chinese runtime mode label");
+    SetSettingsPath(ini.path.c_str());
+    Require(GetSettings().boneOffsetMode == BoneOffsets::Runtime, "runtime offsets persisted");
     auto root = Click(Click(Menu(false), "语言 / Language", true), "English", true);
     position = Click(Click(root, "Inspection"), "Inspection Position");
-    position = Click(position, "Use legacy bone offsets   On", true);
+    position = Click(position, "Bone offsets   Force runtime", true);
     SetSettingsPath(ini.path.c_str());
     auto s = GetSettings();
-    Require(position.find("Use legacy bone offsets   Off") != position.npos && !s.legacyBoneOffsets &&
-            s.checkPos.x == .5f && !s.inspectBob && EnglishActive(), "switch back keeps inspection preferences");
-    position = Click(position, "Use legacy bone offsets   Off", true);
-    Click(position, "Reset this page", true);
+    Require(s.boneOffsetMode == BoneOffsets::Auto && s.checkPos.x == .5f && !s.inspectBob && EnglishActive(),
+            "cycling back to automatic preserves inspection preferences");
+    position = Click(position, "Bone offsets   Auto", true);
+    Require(position.find("Bone offsets   Force legacy") != position.npos, "English legacy mode label");
+    position = Click(position, "Reset this page", true);
     SetSettingsPath(ini.path.c_str());
-    Require(!GetSettings().legacyBoneOffsets && !GetSettings().inspectBob, "position reset restores runtime offsets");
+    Require(position.find("Bone offsets   Auto") != position.npos && GetSettings().boneOffsetMode == BoneOffsets::Auto &&
+            !GetSettings().inspectBob, "position reset restores automatic offsets");
 }
 
 void TestInspectMotion() {

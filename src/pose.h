@@ -1,4 +1,5 @@
 #pragma once
+#include "bone_offsets.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
@@ -39,13 +40,13 @@ Action weaponAction(const void* header,int sequence);
 struct Rig {
     int count=0, upper=-1, fore=-1, ulna=-1, hand=-1, offhand=-1;
     short mainhand=-1;
-    bool separate=false;
+    bool separate=false, preferRuntime=false, usableBind=false;
     float sleeve=1.f;
     Vec bindFore{},bindHand{};
     struct Joint { short parent,track; } joint[maxBones];
     bool parse(const void* header,const char* drawPath=nullptr);
     bool inspect(const View& view,Mat34* bones,float frame,bool keepGrip=false,
-                 const Mat34* unblended=nullptr,bool legacyBoneOffsets=false) const;
+                 const Mat34* unblended=nullptr,BoneOffsets mode=BoneOffsets::Auto) const;
     bool moveOffhand(Mat34* bones,const Mat34& before,const Mat34& after) const;
     bool offhandStowed(const Mat34* bones) const;
 };
